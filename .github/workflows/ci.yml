@@ -31,9 +31,6 @@ jobs:
       - name: Initialize database schema and taxonomy
         run: python -c "from app.database.db import init_db; init_db()"
 
-      - name: Generate Stage 2 taxonomy pilot artifact
-        run: python -m app.mlops.run_stage2 --no-mlflow
-
       - name: Run FastAPI, RAG, MLOps, and security test suite
         env:
           BACKEND_FRAMEWORK: fastapi
