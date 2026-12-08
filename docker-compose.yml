@@ -1,0 +1,40 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: skillgap-backend
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      FLASK_ENV: "${FLASK_ENV:-production}"
+      BACKEND_FRAMEWORK: "${BACKEND_FRAMEWORK:-fastapi}"
+      DATABASE_PATH: "/app/data/skill_gap_fdp.db"
+      CHROMA_PERSIST_DIR: "/app/data/chroma_db"
+      EMBEDDING_MODEL_NAME: "${EMBEDDING_MODEL_NAME:-sentence-transformers/all-MiniLM-L6-v2}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GROQ_MODEL: "${GROQ_MODEL:-openai/gpt-oss-120b}"
+      LINKEDIN_OIDC_ACCESS_TOKEN: "${LINKEDIN_OIDC_ACCESS_TOKEN:-}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:80}"
+    volumes:
+      - skillgap_data:/app/data
+      - huggingface_cache:/app/.cache/huggingface
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-}"
+    container_name: skillgap-frontend
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    restart: unless-stopped
+
+volumes:
+  skillgap_data:
+  huggingface_cache:

@@ -1,0 +1,57 @@
+# Environment variables (never commit real secrets)
+.env
+backend/.env
+frontend/.env
+*.env.local
+
+# Python virtual environments & caches
+.venv/
+venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Local SQLite databases & ChromaDB vector persistence
+data/*.db
+data/*.db-*
+data/*.sqlite
+data/*.sqlite3
+data/chroma_db/
+data/backups/
+backend/data/
+backend/models/
+mlruns/
+backend/mlruns/
+mlflow.db
+backend/mlflow.db
+
+# Secrets & certificates
+*.key
+*.pem
+
+# Node.js / Vite frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# All environment files (allow examples)
+.env
+.env.*
+!.env.example
+
+# All local database backups
+*.db
+*.db-*
+*.sqlite
+*.sqlite3

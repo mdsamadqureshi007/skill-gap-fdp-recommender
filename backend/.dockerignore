@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+mlruns/
+mlflow.db
+models/
+*.db
+*.sqlite
+*.sqlite3
+dist/
+node_modules/
+.git/

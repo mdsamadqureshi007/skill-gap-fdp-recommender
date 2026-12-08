@@ -1,0 +1,72 @@
+name: CD — Deploy Backend to Google Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "GCP Region"
+        required: true
+        default: "us-central1"
+      service_name:
+        description: "Cloud Run service name"
+        required: true
+        default: "skill-gap-fdp-backend"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy-cloud-run:
+    runs-on: ubuntu-latest
+    env:
+      REGION: ${{ github.event.inputs.region || 'us-central1' }}
+      SERVICE_NAME: ${{ github.event.inputs.service_name || 'skill-gap-fdp-backend' }}
+      AR_REPO: "skill-gap-fdp"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${{ env.REGION }}-docker.pkg.dev" --quiet
+
+      - name: Build and push backend container image
+        run: |
+          IMAGE_URI="${{ env.REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/backend:${{ github.sha }}"
+          docker build -f backend/Dockerfile -t "${IMAGE_URI}" .
+          docker push "${IMAGE_URI}"
+          echo "IMAGE_URI=${IMAGE_URI}" >> "${GITHUB_ENV}"
+
+      - name: Deploy to Google Cloud Run
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE_NAME }}
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE_URI }}
+          flags: >-
+            --execution-environment=gen2
+            --allow-unauthenticated
+            --port=8080
+            --cpu=1
+            --memory=2Gi
+            --concurrency=16
+            --max-instances=1
+            --timeout=300
+            --set-env-vars=FLASK_ENV=production,BACKEND_FRAMEWORK=fastapi,DATABASE_PATH=/app/data/skill_gap_fdp.db,CHROMA_PERSIST_DIR=/app/data/chroma_db,EMBEDDING_MODEL_NAME=sentence-transformers/all-MiniLM-L6-v2,CORS_ORIGINS=${{ secrets.CORS_ORIGINS }}
+            --set-secrets=GROQ_API_KEY=groq-api-key:latest
+            --add-volume=name=persistent-app-data,type=cloud-storage,bucket=${{ secrets.GCP_DATA_BUCKET }}
+            --add-volume-mount=volume=persistent-app-data,mount-path=/app/data
+
+      - name: Verify deployed health endpoint
+        run: |
+          curl -fsSL "${{ steps.deploy.outputs.url }}/api/health"
