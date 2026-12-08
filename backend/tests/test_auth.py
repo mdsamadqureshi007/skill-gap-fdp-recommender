@@ -413,3 +413,405 @@ def test_non_destructive_auth_migration_preserves_existing_records(tmp_path):
         assert fdp["fdp_code"] == "FDP-PRE-1"
     finally:
         check.close()
+
+
+def test_faculty_self_onboarding_resume_email_mismatch_shared_catalogue_and_isolation(tmp_path):
+    """End-to-end test: newly registered faculty self-onboards with resume, links profile, uses shared FDP catalogue, and stays isolated."""
+    db_file = str(tmp_path / "self_onboard.db")
+    chroma_dir = str(tmp_path / "self_onboard_chroma")
+    init_db(db_file)
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "DATABASE_PATH": db_file,
+            "CHROMA_PERSIST_DIR": chroma_dir,
+            "GROQ_API_KEY": "",
+            "JWT_SECRET_KEY": "test-jwt-secret-key-at-least-32-chars-long",
+        }
+    )
+
+    # 1. Admin populates shared FDP catalogue (synced to ChromaDB)
+    admin_client = login_as_admin(app, db_file)
+    cats = {c["slug"]: c["id"] for c in admin_client.get("/api/categories").get_json()["categories"]}
+    fdp_res = admin_client.post(
+        "/api/fdps",
+        json={
+            "fdp_code": "SHARED-FDP-01",
+            "title": "Applied Generative AI & RAG for Engineering Faculty",
+            "description": "Hands-on LLM, embeddings, and retrieval systems FDP.",
+            "primary_category_id": cats["genai-llm"],
+            "secondary_category_ids": [cats["ai-ml"]],
+            "organizer": "IIT Academy",
+            "start_date": "2027-07-01",
+            "end_date": "2027-07-05",
+            "duration_hours": 30,
+            "mode": "Online",
+            "topics": "LLMs, Generative AI, RAG, Embeddings",
+        },
+    )
+    assert fdp_res.status_code == 201
+    shared_fdp_id = fdp_res.get_json()["fdp"]["id"]
+
+    # 2. Faculty A registers cleanly (faculty_id starts None)
+    c_fac_a = TestClient(app)
+    reg_a = c_fac_a.post(
+        "/api/auth/register",
+        json={
+            "name": "Prof. Ananya",
+            "email": "ananya@college.edu",
+            "password": "FacultyPass123!",
+        },
+    )
+    assert reg_a.status_code == 201
+    csrf_a = reg_a.json()["csrf_token"]
+    assert reg_a.json()["user"]["faculty_id"] is None
+
+    # 3. Faculty A extracts resume text containing a DIFFERENT personal contact email
+    ext_res = c_fac_a.post(
+        "/api/documents/extract-faculty",
+        json={
+            "text": (
+                "Name: Prof. Ananya Rao\n"
+                "Email: ananya.personal@gmail.com\n"
+                "Department: CSE\n"
+                "Designation: Assistant Professor\n"
+                "Qualifications: Ph.D. Machine Learning\n"
+                "Subjects Taught: Artificial Intelligence, Database Management Systems\n"
+                "Research Interests: Generative AI, Retrieval-Augmented Generation"
+            )
+        },
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert ext_res.status_code == 200
+    assert ext_res.json()["extracted"]["email"] == "ananya.personal@gmail.com"
+
+    # Saving self-profile with personal resume email succeeds and explicitly links faculty_id
+    save_a = c_fac_a.post(
+        "/api/faculty",
+        json={
+            "faculty_code": "FAC-SELF-01",
+            "name": "Prof. Ananya Rao",
+            "email": "ananya.personal@gmail.com",
+            "department": "CSE",
+            "designation": "Assistant Professor",
+            "qualifications": "Ph.D. Machine Learning",
+            "subjects": ["Artificial Intelligence", "Database Management Systems"],
+            "research_interests": ["Generative AI", "Retrieval-Augmented Generation"],
+            "source_type": "text_extracted",
+        },
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert save_a.status_code == 201
+    fac_a_id = save_a.json()["faculty"]["id"]
+
+    me_a = c_fac_a.get("/api/auth/me")
+    assert me_a.status_code == 200
+    assert me_a.json()["user"]["faculty_id"] == fac_a_id
+    assert me_a.json()["user"]["role"] == "faculty"
+
+    # Creating a second profile by the same faculty user is blocked (403)
+    dup_profile = c_fac_a.post(
+        "/api/faculty",
+        json={
+            "faculty_code": "FAC-SELF-02",
+            "name": "Second Profile",
+            "department": "CSE",
+            "designation": "Lecturer",
+        },
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert dup_profile.status_code == 403
+
+    # Faculty A can browse shared FDP catalogue, inspect skill gaps, and generate personalized recommendations
+    assert c_fac_a.get("/api/fdps").json()["count"] == 1
+    gaps_a = c_fac_a.get(f"/api/skill-gaps/{fac_a_id}")
+    assert gaps_a.status_code == 200
+    rec_a = c_fac_a.get(f"/api/recommendations/{fac_a_id}?use_llm=false")
+    assert rec_a.status_code == 200
+    assert len(rec_a.json()["recommendations"]) == 1
+    assert rec_a.json()["recommendations"][0]["fdp_code"] == "SHARED-FDP-01"
+    assert shared_fdp_id > 0
+
+    # Faculty A still cannot modify shared FDP catalogue (require_admin preserved)
+    assert (
+        c_fac_a.post(
+            "/api/fdps",
+            json={"fdp_code": "HACK"},
+            headers={"X-CSRF-Token": csrf_a},
+        ).status_code
+        == 403
+    )
+
+    # 4. Faculty B registers and attempts email takeover of Faculty A -> rejected (409 Conflict)
+    c_fac_b = TestClient(app)
+    reg_b = c_fac_b.post(
+        "/api/auth/register",
+        json={
+            "name": "Prof. Vikram",
+            "email": "vikram@college.edu",
+            "password": "FacultyPass123!",
+        },
+    )
+    assert reg_b.status_code == 201
+    csrf_b = reg_b.json()["csrf_token"]
+
+    for stolen_email in ("ananya@college.edu", "ananya.personal@gmail.com"):
+        takeover = c_fac_b.post(
+            "/api/faculty",
+            json={
+                "faculty_code": "FAC-THIEF",
+                "name": "Attempt",
+                "email": stolen_email,
+                "department": "CSE",
+                "designation": "Lecturer",
+            },
+            headers={"X-CSRF-Token": csrf_b},
+        )
+        assert takeover.status_code == 409
+
+    # Faculty B creates own legitimate profile -> sees 0 recommendations overlap/leakage from Faculty A
+    save_b = c_fac_b.post(
+        "/api/faculty",
+        json={
+            "faculty_code": "FAC-SELF-B",
+            "name": "Prof. Vikram",
+            "department": "IT",
+            "designation": "Professor",
+            "subjects": ["Cloud Computing"],
+        },
+        headers={"X-CSRF-Token": csrf_b},
+    )
+    assert save_b.status_code == 201
+    fac_b_id = save_b.json()["faculty"]["id"]
+    assert c_fac_b.get(f"/api/faculty/{fac_a_id}").status_code == 403
+    assert c_fac_b.get(f"/api/skill-gaps/{fac_a_id}").status_code == 403
+    assert c_fac_b.get(f"/api/recommendations/{fac_a_id}?use_llm=false").status_code == 403
+    assert c_fac_b.get("/api/faculty").json()["count"] == 1
+    assert c_fac_b.get("/api/faculty").json()["faculty"][0]["id"] == fac_b_id
+
+
+def test_cross_faculty_negative_rbac_unlinked_extraction_atomic_link_and_flask_parity(tmp_path):
+    """Verify negative RBAC for attendance/update/unlinked extraction, atomic rollback on link failure, and Flask parity."""
+    from app.models.user_model import link_user_to_faculty
+    from app.services.auth_service import create_faculty_for_user
+    from app.utils.validators import ConflictError, ForbiddenError
+
+    db_file = str(tmp_path / "rbac_strict.db")
+    chroma_dir = str(tmp_path / "rbac_strict_chroma")
+    init_db(db_file)
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "DATABASE_PATH": db_file,
+            "CHROMA_PERSIST_DIR": chroma_dir,
+            "DISABLE_VECTOR_AUTO_SYNC": True,
+            "JWT_SECRET_KEY": "test-jwt-secret-key-at-least-32-chars-long",
+        }
+    )
+
+    admin_client = login_as_admin(app, db_file)
+    cats = {c["slug"]: c["id"] for c in admin_client.get("/api/categories").get_json()["categories"]}
+    fdp = admin_client.post(
+        "/api/fdps",
+        json={
+            "fdp_code": "STRICT-FDP-01",
+            "title": "Cloud Native Systems",
+            "description": "Cloud architecture workshop.",
+            "primary_category_id": cats["cloud-devops"],
+            "organizer": "NIT Lab",
+            "start_date": "2027-08-01",
+            "end_date": "2027-08-05",
+            "duration_hours": 24,
+            "mode": "Online",
+            "topics": "Docker, Cloud",
+        },
+    ).get_json()["fdp"]
+
+    # Register & onboard Faculty A
+    c_a = TestClient(app)
+    reg_a = c_a.post(
+        "/api/auth/register",
+        json={"name": "Alice", "email": "alice.strict@college.edu", "password": "FacultyPass123!"},
+    )
+    csrf_a = reg_a.json()["csrf_token"]
+    fac_a = c_a.post(
+        "/api/faculty",
+        json={
+            "faculty_code": "STRICT-A",
+            "name": "Alice",
+            "department": "CSE",
+            "designation": "Professor",
+        },
+        headers={"X-CSRF-Token": csrf_a},
+    ).json()["faculty"]
+    fac_a_id = fac_a["id"]
+    user_a = c_a.get("/api/auth/me").json()["user"]
+
+    # Faculty A logs own attendance
+    assert (
+        c_a.post(
+            "/api/attendance",
+            json={"faculty_id": fac_a_id, "fdp_id": fdp["id"], "attended_date": "2027-08-05"},
+            headers={"X-CSRF-Token": csrf_a},
+        ).status_code
+        == 201
+    )
+
+    # Unlinked Faculty B registers (faculty_id is None) -> cannot target Faculty A's document extraction
+    c_b = TestClient(app)
+    reg_b = c_b.post(
+        "/api/auth/register",
+        json={"name": "Bob", "email": "bob.strict@college.edu", "password": "FacultyPass123!"},
+    )
+    csrf_b = reg_b.json()["csrf_token"]
+    assert reg_b.json()["user"]["faculty_id"] is None
+    assert (
+        c_b.post(
+            "/api/documents/extract-faculty",
+            json={"text": "Name: Intruder\nDepartment: CSE\nSubjects: Python", "target_faculty_id": fac_a_id},
+            headers={"X-CSRF-Token": csrf_b},
+        ).status_code
+        == 403
+    )
+    assert (
+        c_b.post(
+            "/api/documents/import-linkedin-url",
+            json={"linkedin_url": "https://www.linkedin.com/in/alice", "target_faculty_id": fac_a_id},
+            headers={"X-CSRF-Token": csrf_b},
+        ).status_code
+        == 403
+    )
+
+    # Onboard Faculty B -> cannot read/create Faculty A's attendance or update/merge Faculty A's profile
+    fac_b = c_b.post(
+        "/api/faculty",
+        json={"faculty_code": "STRICT-B", "name": "Bob", "department": "IT", "designation": "Lecturer"},
+        headers={"X-CSRF-Token": csrf_b},
+    ).json()["faculty"]
+    fac_b_id = fac_b["id"]
+
+    assert c_b.get(f"/api/attendance?faculty_id={fac_a_id}").status_code == 403
+    assert c_b.get("/api/attendance").json()["count"] == 0
+    assert (
+        c_b.post(
+            "/api/attendance",
+            json={"faculty_id": fac_a_id, "fdp_id": fdp["id"], "attended_date": "2027-08-05"},
+            headers={"X-CSRF-Token": csrf_b},
+        ).status_code
+        == 403
+    )
+    assert (
+        c_b.put(
+            f"/api/faculty/{fac_a_id}",
+            json={"faculty_code": "STRICT-A", "name": "Tampered", "department": "CSE", "designation": "Professor"},
+            headers={"X-CSRF-Token": csrf_b},
+        ).status_code
+        == 403
+    )
+    assert (
+        c_b.post(
+            f"/api/faculty/{fac_a_id}/confirm-merge",
+            json={"confirmed": True, "selected_fields": ["name"], "values": {"name": "Tampered"}},
+            headers={"X-CSRF-Token": csrf_b},
+        ).status_code
+        == 403
+    )
+
+    # Existing link protections: link_user_to_faculty never overwrites existing association & rolls back orphan insert
+    with pytest.raises(ConflictError, match="already linked to this faculty profile"):
+        link_user_to_faculty(user_a["id"], fac_a_id, db_path=db_file)
+    with pytest.raises(ForbiddenError, match="already linked to another faculty profile"):
+        link_user_to_faculty(user_a["id"], fac_b_id, db_path=db_file)
+
+    # Simulate stale user snapshot (faculty_id=None) racing against already-linked DB row -> rollback leaves 0 orphan rows
+    stale_user_a = {**user_a, "faculty_id": None}
+    with pytest.raises(ForbiddenError, match="already linked to another faculty profile"):
+        create_faculty_for_user(
+            stale_user_a,
+            {
+                "faculty_code": "ORPHAN-SHOULD-ROLLBACK",
+                "name": "Orphan Check",
+                "email": "orphan.unused@college.edu",
+                "department": "CSE",
+                "designation": "Lecturer",
+            },
+            db_path=db_file,
+        )
+    conn = get_db_connection(db_file)
+    try:
+        assert (
+            conn.execute(
+                "SELECT 1 FROM faculty WHERE faculty_code = 'ORPHAN-SHOULD-ROLLBACK'"
+            ).fetchone()
+            is None
+        )
+        assert (
+            conn.execute(
+                "SELECT faculty_id FROM users WHERE id = ?", (user_a["id"],)
+            ).fetchone()["faculty_id"]
+            == fac_a_id
+        )
+    finally:
+        conn.close()
+
+    # Flask rollback enforces the same ownership protections for Bob and an unlinked user
+    flask_app = create_app(
+        {
+            "BACKEND_FRAMEWORK": "flask",
+            "TESTING": True,
+            "DATABASE_PATH": db_file,
+            "DISABLE_VECTOR_AUTO_SYNC": True,
+            "JWT_SECRET_KEY": "test-jwt-secret-key-at-least-32-chars-long",
+        }
+    )
+    fb = flask_app.test_client()
+    fb_login = fb.post(
+        "/api/auth/login",
+        json={"email": "bob.strict@college.edu", "password": "FacultyPass123!"},
+    )
+    assert fb_login.status_code == 200
+    fb_csrf = fb_login.get_json()["csrf_token"]
+
+    assert fb.get(f"/api/attendance?faculty_id={fac_a_id}").status_code == 403
+    assert fb.get("/api/attendance").get_json()["count"] == 0
+    assert (
+        fb.post(
+            "/api/attendance",
+            json={"faculty_id": fac_a_id, "fdp_id": fdp["id"], "attended_date": "2027-08-05"},
+            headers={"X-CSRF-Token": fb_csrf},
+        ).status_code
+        == 403
+    )
+    assert (
+        fb.put(
+            f"/api/faculty/{fac_a_id}",
+            json={"faculty_code": "STRICT-A", "name": "Tampered", "department": "CSE", "designation": "Professor"},
+            headers={"X-CSRF-Token": fb_csrf},
+        ).status_code
+        == 403
+    )
+    assert (
+        fb.post(
+            f"/api/faculty/{fac_a_id}/confirm-merge",
+            json={"confirmed": True, "selected_fields": ["name"], "values": {"name": "Tampered"}},
+            headers={"X-CSRF-Token": fb_csrf},
+        ).status_code
+        == 403
+    )
+    # Unlinked user on Flask rollback cannot extract targeting Faculty A
+    fu = flask_app.test_client()
+    fu_reg = fu.post(
+        "/api/auth/register",
+        json={"name": "Unlinked", "email": "unlinked.rb@college.edu", "password": "FacultyPass123!"},
+    )
+    fu_csrf = fu_reg.get_json()["csrf_token"]
+    assert (
+        fu.post(
+            "/api/documents/extract-faculty",
+            json={"text": "Name: Intruder\nDepartment: CSE\nSubjects: Python", "target_faculty_id": fac_a_id},
+            headers={"X-CSRF-Token": fu_csrf},
+        ).status_code
+        == 403
+    )

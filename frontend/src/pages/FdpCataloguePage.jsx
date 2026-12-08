@@ -210,7 +210,11 @@ export function FdpCataloguePage({ onNavigate, onDatasetChanged }) {
       ) : fdps.length === 0 ? (
         <EmptyState
           title="No FDP programs found"
-          description="Adjust your search filter or add a new FDP program."
+          description={
+            isAdmin
+              ? 'Adjust your search filter or add a new FDP program.'
+              : 'No matching FDP programs are available in the shared catalogue yet. Please check back once an administrator publishes programs.'
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

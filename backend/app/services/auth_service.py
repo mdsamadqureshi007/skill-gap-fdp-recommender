@@ -13,11 +13,15 @@ import bcrypt
 import jwt
 
 from app.config import Config
+from app.database.db import db_session
+from app.models.faculty_model import create_faculty
 from app.models.user_model import (
     create_user,
     get_user_by_id,
     get_user_with_hash_by_email,
+    is_email_claimed_by_other_user,
     is_token_jti_revoked,
+    link_user_to_faculty,
     promote_or_create_admin,
     reconcile_faculty_link,
     revoke_token_jti,
@@ -25,6 +29,7 @@ from app.models.user_model import (
 )
 from app.runtime_config import get_runtime_config
 from app.utils.validators import (
+    ConflictError,
     ForbiddenError,
     NotFoundError,
     UnauthorizedError,
@@ -346,3 +351,53 @@ def bootstrap_admin_from_env(db_path: str | None = None) -> dict[str, Any] | Non
     user, action = create_admin_user(name=name, email=email, password=password, db_path=db_path)
     logger.info("Bootstrapped admin account action=%s user_id=%s", action, user["id"])
     return user
+
+
+def prepare_faculty_self_profile_data(
+    user: dict[str, Any],
+    data: dict[str, Any],
+    *,
+    is_create: bool,
+    db_path: str | None = None,
+) -> dict[str, Any]:
+    """Validate self-service faculty profile creation/updates without allowing duplicates or email takeover."""
+    if user.get("role") == "admin":
+        return data
+
+    if is_create and user.get("faculty_id") is not None:
+        raise ForbiddenError(
+            "You already have a linked faculty profile. Administrators must create additional faculty records."
+        )
+
+    out = dict(data)
+    candidate_email = (out.get("email") or "").strip().lower()
+    if is_create and not candidate_email:
+        candidate_email = str(user.get("email") or "").strip().lower()
+        out["email"] = candidate_email or None
+
+    if candidate_email and is_email_claimed_by_other_user(
+        candidate_email, int(user["id"]), db_path=db_path
+    ):
+        raise ConflictError(
+            "This email address is already associated with another registered user or faculty profile."
+        )
+    return out
+
+
+def create_faculty_for_user(
+    user: dict[str, Any],
+    data: dict[str, Any],
+    *,
+    db_path: str | None = None,
+) -> dict[str, Any]:
+    """Atomically create a faculty profile and bind it to an unlinked faculty user in one transaction."""
+    if user.get("role") == "admin":
+        return create_faculty(data, db_path=db_path)
+
+    prepared = prepare_faculty_self_profile_data(
+        user, data, is_create=True, db_path=db_path
+    )
+    with db_session(db_path) as conn:
+        created = create_faculty(prepared, conn=conn)
+        link_user_to_faculty(int(user["id"]), int(created["id"]), conn=conn)
+        return created

@@ -1,13 +1,13 @@
 """REST API routes for resume and FDP document upload + extraction preview."""
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from app.ai.extractor import (
     extract_faculty_profile_preview,
     extract_fdp_document_preview,
     import_from_linkedin_url_preview,
 )
 from app.services.document_service import extract_text_from_upload
-from app.utils.validators import ValidationError
+from app.utils.validators import ForbiddenError, ValidationError
 
 documents_bp = Blueprint("documents", __name__, url_prefix="/api/documents")
 
@@ -66,6 +66,16 @@ def extract_faculty_document():
             target_faculty_id = int(raw_target)
         except (TypeError, ValueError) as exc:
             raise ValidationError("Field 'target_faculty_id' must be an integer.") from exc
+    user = getattr(g, "current_user", None)
+    if (
+        isinstance(user, dict)
+        and user.get("role") != "admin"
+        and target_faculty_id is not None
+        and target_faculty_id != user.get("faculty_id")
+    ):
+        raise ForbiddenError(
+            "You are not authorized to access another faculty member's profile."
+        )
 
     preview = extract_faculty_profile_preview(
         text=text,
@@ -91,6 +101,16 @@ def import_linkedin_url():
             target_faculty_id = int(raw_target)
         except (TypeError, ValueError) as exc:
             raise ValidationError("Field 'target_faculty_id' must be an integer.") from exc
+    user = getattr(g, "current_user", None)
+    if (
+        isinstance(user, dict)
+        and user.get("role") != "admin"
+        and target_faculty_id is not None
+        and target_faculty_id != user.get("faculty_id")
+    ):
+        raise ForbiddenError(
+            "You are not authorized to access another faculty member's profile."
+        )
 
     oidc_token = (
         payload.get("oidc_access_token")

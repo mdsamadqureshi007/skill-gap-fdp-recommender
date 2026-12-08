@@ -14,7 +14,7 @@ import {
   fetchFdps,
 } from '../services/api';
 
-export function AttendancePage({ onDatasetChanged }) {
+export function AttendancePage({ onDatasetChanged, onNavigate }) {
   const { isAdmin } = useAuth();
   const [records, setRecords] = useState([]);
   const [facultyList, setFacultyList] = useState([]);
@@ -154,6 +154,30 @@ export function AttendancePage({ onDatasetChanged }) {
         <h3 className="text-base font-semibold text-slate-900">
           Record New Attendance
         </h3>
+
+        {!loading && facultyList.length === 0 && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {isAdmin
+                ? 'Add or import a faculty profile before recording FDP attendance.'
+                : 'Create your faculty profile or upload your resume first so you can record your FDP attendance.'}
+            </span>
+            {onNavigate && !isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('faculty')}
+                className="rounded-md bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700"
+              >
+                Create My Profile
+              </button>
+            )}
+          </div>
+        )}
+        {!loading && facultyList.length > 0 && fdps.length === 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+            No FDP programs are available in the shared catalogue yet. Ask an administrator to add FDP programs before logging attendance.
+          </div>
+        )}
 
         {formFeedback.text && (
           <div

@@ -265,10 +265,15 @@ def find_duplicate_faculty(
         conn.close()
 
 
-def create_faculty(data: dict, db_path: str | None = None) -> dict:
-    with db_session(db_path) as conn:
+def create_faculty(
+    data: dict,
+    db_path: str | None = None,
+    *,
+    conn: sqlite3.Connection | None = None,
+) -> dict:
+    def _insert(active_conn: sqlite3.Connection) -> dict:
         try:
-            cursor = conn.execute(
+            cursor = active_conn.execute(
                 """
                 INSERT INTO faculty (
                     faculty_code, name, email, department, designation, linkedin_url,
@@ -300,20 +305,27 @@ def create_faculty(data: dict, db_path: str | None = None) -> dict:
 
         fac_id = cursor.lastrowid
         for subj in data.get("subjects", []):
-            subj_id = _get_or_create_subject_id(conn, subj, data["department"])
-            conn.execute(
+            subj_id = _get_or_create_subject_id(active_conn, subj, data["department"])
+            active_conn.execute(
                 "INSERT OR IGNORE INTO faculty_subjects (faculty_id, subject_id) VALUES (?, ?)",
                 (fac_id, subj_id),
             )
         for interest in data.get("research_interests", []):
-            int_id = _get_or_create_interest_id(conn, interest)
-            conn.execute(
+            int_id = _get_or_create_interest_id(active_conn, interest)
+            active_conn.execute(
                 "INSERT OR IGNORE INTO faculty_research_interests (faculty_id, research_interest_id) VALUES (?, ?)",
                 (fac_id, int_id),
             )
 
-        row = conn.execute("SELECT * FROM faculty WHERE id = ?", (fac_id,)).fetchone()
-        return _hydrate_faculty_row(conn, row)
+        row = active_conn.execute(
+            "SELECT * FROM faculty WHERE id = ?", (fac_id,)
+        ).fetchone()
+        return _hydrate_faculty_row(active_conn, row)
+
+    if conn is not None:
+        return _insert(conn)
+    with db_session(db_path) as active_conn:
+        return _insert(active_conn)
 
 
 def update_faculty(faculty_id: int, data: dict, db_path: str | None = None) -> dict:

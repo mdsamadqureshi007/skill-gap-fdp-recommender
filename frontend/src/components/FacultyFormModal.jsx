@@ -18,6 +18,8 @@ const EMPTY_FORM = {
 export function FacultyFormModal({
   open,
   initialFaculty,
+  defaultName = '',
+  defaultEmail = '',
   availableSubjects = [],
   availableInterests = [],
   busy = false,
@@ -53,9 +55,13 @@ export function FacultyFormModal({
         ),
       });
     } else {
-      setForm(EMPTY_FORM);
+      setForm({
+        ...EMPTY_FORM,
+        name: defaultName || '',
+        email: defaultEmail || '',
+      });
     }
-  }, [open, initialFaculty]);
+  }, [open, initialFaculty, defaultName, defaultEmail]);
 
   if (!open) return null;
 

@@ -12,15 +12,16 @@ from app.fastapi_routes.auth_deps import (
 from app.models.faculty_model import (
     MERGEABLE_FACULTY_SCALARS,
     apply_selective_faculty_update,
-    create_faculty,
     delete_faculty,
     get_faculty_by_id,
     list_faculty,
     update_faculty,
 )
-from app.models.user_model import reconcile_faculty_link
+from app.services.auth_service import (
+    create_faculty_for_user,
+    prepare_faculty_self_profile_data,
+)
 from app.utils.validators import (
-    ForbiddenError,
     ValidationError,
     optional_email,
     optional_linkedin_url,
@@ -98,19 +99,7 @@ def get_all_faculty(
 async def add_faculty(request: Request, user: dict = Depends(get_current_user)):
     payload = await read_json_object(request)
     data = _parse_faculty_payload(payload)
-    if user.get("role") != "admin":
-        if user.get("faculty_id") is not None:
-            raise ForbiddenError(
-                "You already have a linked faculty profile. Administrators must create additional faculty records."
-            )
-        if data.get("email") and data["email"].lower() != user["email"].lower():
-            raise ForbiddenError(
-                "Faculty self-profile email must match your registered login email."
-            )
-        data["email"] = user["email"]
-    created = create_faculty(data)
-    if user.get("role") != "admin":
-        reconcile_faculty_link(user)
+    created = create_faculty_for_user(user, data)
     return JSONResponse(
         content={"faculty": created, "message": "Faculty profile created."},
         status_code=201,
@@ -131,6 +120,7 @@ async def edit_faculty(
     assert_faculty_access(user, faculty_id)
     payload = await read_json_object(request)
     data = _parse_faculty_payload(payload)
+    data = prepare_faculty_self_profile_data(user, data, is_create=False)
     updated = update_faculty(faculty_id, data)
     return {"faculty": updated, "message": "Faculty profile updated."}
 
@@ -177,7 +167,10 @@ async def confirm_faculty_profile_merge(
         elif field == "designation":
             sanitized_values["designation"] = require_non_empty_str(values, "designation", max_length=80)
         elif field == "email":
-            sanitized_values["email"] = optional_email(values, "email")
+            candidate_email = optional_email(values, "email")
+            if candidate_email:
+                prepare_faculty_self_profile_data(user, {"email": candidate_email}, is_create=False)
+            sanitized_values["email"] = candidate_email
         elif field == "linkedin_url":
             sanitized_values["linkedin_url"] = optional_linkedin_url(values, "linkedin_url")
         elif field in {"qualifications", "skills_summary", "experience_summary", "publications_summary"}:

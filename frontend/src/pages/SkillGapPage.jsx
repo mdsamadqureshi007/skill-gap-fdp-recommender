@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import {
   DisclaimerBanner,
   EmptyState,
@@ -19,6 +20,7 @@ export function SkillGapPage({
   onGoToRecommendations,
   onNavigate,
 }) {
+  const { isAdmin } = useAuth();
   const [facultyList, setFacultyList] = useState([]);
   const [facultyLoaded, setFacultyLoaded] = useState(false);
   const [analysis, setAnalysis] = useState(null);
@@ -119,17 +121,39 @@ export function SkillGapPage({
 
       {!loading && facultyList.length === 0 ? (
         <EmptyState
-          title="No faculty profiles available yet"
-          description="Import your CSV/Excel faculty dataset, upload a faculty resume, or add a faculty member manually to run skill-gap analysis."
+          title={isAdmin ? 'No faculty profiles available yet' : 'Complete your faculty profile first'}
+          description={
+            isAdmin
+              ? 'Import your CSV/Excel faculty dataset, upload a faculty resume, or add a faculty member manually to run skill-gap analysis.'
+              : 'Upload your resume/LinkedIn PDF or create your faculty profile so we can analyze your FDP skill-gap coverage.'
+          }
           action={
             onNavigate && (
-              <button
-                type="button"
-                onClick={() => onNavigate('import')}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                Import Dataset
-              </button>
+              <div className="flex flex-wrap justify-center gap-2">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('import')}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Import Dataset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('documents')}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  Upload Resume / LinkedIn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('faculty')}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {isAdmin ? 'Add Faculty Manually' : 'Create My Profile'}
+                </button>
+              </div>
             )
           }
         />

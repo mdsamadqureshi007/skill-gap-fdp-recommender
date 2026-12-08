@@ -24,7 +24,7 @@ function csvToList(text) {
 }
 
 export function DocumentUploadPage({ onSaved }) {
-  const { isAdmin } = useAuth();
+  const { user, isAdmin, refreshSession } = useAuth();
   const [docKind, setDocKind] = useState('faculty'); // 'faculty' | 'linkedin_pdf' | 'linkedin_url' | 'fdp'
   const [inputMode, setInputMode] = useState('file'); // 'file' | 'text'
   const [file, setFile] = useState(null);
@@ -55,6 +55,12 @@ export function DocumentUploadPage({ onSaved }) {
       .then((res) => setFacultyList(res.faculty || []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin && user?.faculty_id) {
+      setTargetFacultyId(String(user.faculty_id));
+    }
+  }, [isAdmin, user?.faculty_id]);
 
   const resetPreview = () => {
     setPreviewMeta(null);
@@ -120,8 +126,8 @@ export function DocumentUploadPage({ onSaved }) {
           const generatedCode = `FAC-${Date.now().toString().slice(-5)}`;
           setFacultyDraft({
             faculty_code: generatedCode,
-            name: ex.name || '',
-            email: ex.email || '',
+            name: ex.name || (!isAdmin ? user?.name || '' : ''),
+            email: ex.email || (!isAdmin ? user?.email || '' : ''),
             linkedin_url: ex.linkedin_url || '',
             department: ex.department || '',
             designation: ex.designation || 'Assistant Professor',
@@ -194,6 +200,7 @@ export function DocumentUploadPage({ onSaved }) {
       setFacultyDraft(null);
       setPreviewMeta(null);
       setConfirmed(false);
+      await refreshSession();
       if (onSaved) onSaved('faculty');
       fetchFaculty().then((r) => setFacultyList(r.faculty || [])).catch(() => {});
     } catch (err) {
@@ -238,6 +245,7 @@ export function DocumentUploadPage({ onSaved }) {
         `Updated ${res.updated_fields.join(', ')} on ${res.faculty.name}. Unselected existing fields were preserved.`
       );
       resetPreview();
+      await refreshSession();
       if (onSaved) onSaved('faculty');
       fetchFaculty().then((r) => setFacultyList(r.faculty || [])).catch(() => {});
     } catch (err) {
@@ -402,7 +410,9 @@ export function DocumentUploadPage({ onSaved }) {
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
               >
-                <option value="">Create New Faculty Profile</option>
+                {(isAdmin || !user?.faculty_id) && (
+                  <option value="">Create New Faculty Profile</option>
+                )}
                 {facultyList.map((f) => (
                   <option key={f.id} value={f.id}>
                     Merge into Existing: {f.name} ({f.faculty_code})

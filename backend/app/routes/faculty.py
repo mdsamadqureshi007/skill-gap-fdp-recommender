@@ -1,16 +1,20 @@
 """REST API routes for faculty profile management."""
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from app.models.faculty_model import (
     MERGEABLE_FACULTY_SCALARS,
     apply_selective_faculty_update,
-    create_faculty,
     delete_faculty,
     get_faculty_by_id,
     list_faculty,
     update_faculty,
 )
+from app.services.auth_service import (
+    create_faculty_for_user,
+    prepare_faculty_self_profile_data,
+)
 from app.utils.validators import (
+    ForbiddenError,
     ValidationError,
     optional_email,
     optional_linkedin_url,
@@ -72,34 +76,64 @@ def _parse_faculty_payload(payload: dict | None) -> dict:
 
 @faculty_bp.get("")
 def get_all_faculty():
+    user = getattr(g, "current_user", None)
+    if isinstance(user, dict) and user.get("role") != "admin":
+        linked_id = user.get("faculty_id")
+        if linked_id is None:
+            return jsonify({"faculty": [], "count": 0}), 200
+        item = get_faculty_by_id(linked_id)
+        return jsonify({"faculty": [item], "count": 1}), 200
     search = request.args.get("search")
     department = request.args.get("department")
     items = list_faculty(search=search, department=department)
     return jsonify({"faculty": items, "count": len(items)}), 200
 
 
+def _assert_flask_faculty_ownership(faculty_id: int) -> dict:
+    user = getattr(g, "current_user", None)
+    if not isinstance(user, dict):
+        raise ForbiddenError("Authentication is required.")
+    if user.get("role") != "admin":
+        if user.get("faculty_id") != faculty_id:
+            raise ForbiddenError(
+                "You are not authorized to access another faculty member's profile."
+            )
+    return user
+
+
 @faculty_bp.post("")
 def add_faculty():
     data = _parse_faculty_payload(request.get_json(silent=True))
-    created = create_faculty(data)
+    user = getattr(g, "current_user", None)
+    if isinstance(user, dict):
+        created = create_faculty_for_user(user, data)
+    else:
+        raise ForbiddenError("Authentication is required.")
     return jsonify({"faculty": created, "message": "Faculty profile created."}), 201
 
 
 @faculty_bp.get("/<int:faculty_id>")
 def get_single_faculty(faculty_id: int):
+    _assert_flask_faculty_ownership(faculty_id)
     item = get_faculty_by_id(faculty_id)
     return jsonify({"faculty": item}), 200
 
 
 @faculty_bp.put("/<int:faculty_id>")
 def edit_faculty(faculty_id: int):
+    user = _assert_flask_faculty_ownership(faculty_id)
     data = _parse_faculty_payload(request.get_json(silent=True))
+    if isinstance(user, dict) and user.get("role") != "admin":
+        data = prepare_faculty_self_profile_data(user, data, is_create=False)
     updated = update_faculty(faculty_id, data)
     return jsonify({"faculty": updated, "message": "Faculty profile updated."}), 200
 
 
 @faculty_bp.delete("/<int:faculty_id>")
 def remove_faculty(faculty_id: int):
+    user = getattr(g, "current_user", None)
+    if not isinstance(user, dict) or user.get("role") != "admin":
+        raise ForbiddenError("Administrator access is required for this resource.")
     deleted = delete_faculty(faculty_id)
     return jsonify({"deleted": deleted, "message": "Faculty profile deleted."}), 200
 
@@ -107,6 +141,7 @@ def remove_faculty(faculty_id: int):
 @faculty_bp.post("/<int:faculty_id>/confirm-merge")
 def confirm_faculty_profile_merge(faculty_id: int):
     """Apply ONLY user-selected fields from an edited extraction preview after explicit confirmation."""
+    _assert_flask_faculty_ownership(faculty_id)
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         raise ValidationError("Request body must be a valid JSON object.")
@@ -139,7 +174,11 @@ def confirm_faculty_profile_merge(faculty_id: int):
         elif field == "designation":
             sanitized_values["designation"] = require_non_empty_str(values, "designation", max_length=80)
         elif field == "email":
-            sanitized_values["email"] = optional_email(values, "email")
+            candidate_email = optional_email(values, "email")
+            user = getattr(g, "current_user", None)
+            if candidate_email and isinstance(user, dict) and user.get("role") != "admin":
+                prepare_faculty_self_profile_data(user, {"email": candidate_email}, is_create=False)
+            sanitized_values["email"] = candidate_email
         elif field == "linkedin_url":
             sanitized_values["linkedin_url"] = optional_linkedin_url(values, "linkedin_url")
         elif field in {"qualifications", "skills_summary", "experience_summary", "publications_summary"}:

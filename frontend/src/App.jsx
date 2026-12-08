@@ -154,7 +154,10 @@ function App() {
         <ExternalFdpQueuePage onDatasetChanged={refreshDatasetStatus} />
       )}
       {resolvedPage === 'attendance' && (
-        <AttendancePage onDatasetChanged={refreshDatasetStatus} />
+        <AttendancePage
+          onDatasetChanged={refreshDatasetStatus}
+          onNavigate={handleNavigate}
+        />
       )}
       {resolvedPage === 'skill-gaps' && (
         <SkillGapPage

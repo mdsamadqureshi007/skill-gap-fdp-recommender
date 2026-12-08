@@ -21,7 +21,7 @@ export function FacultyPage({
   onNavigate,
   onDatasetChanged,
 }) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, refreshSession } = useAuth();
   const [facultyList, setFacultyList] = useState([]);
   const [allDepartments, setAllDepartments] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -79,6 +79,7 @@ export function FacultyPage({
       }
       setFormOpen(false);
       setEditingFaculty(null);
+      await refreshSession();
       await loadData();
       if (onDatasetChanged) onDatasetChanged();
     } catch (err) {
@@ -174,8 +175,38 @@ export function FacultyPage({
         <LoadingState message="Loading faculty profiles..." />
       ) : facultyList.length === 0 ? (
         <EmptyState
-          title="No faculty members found"
-          description="Try clearing your filters or add a new faculty profile."
+          title={isAdmin ? 'No faculty members found' : 'No faculty profile linked yet'}
+          description={
+            isAdmin
+              ? 'Try clearing your filters or add a new faculty profile.'
+              : 'Create your faculty profile manually or upload your resume / LinkedIn PDF to get personalized skill-gap analysis and FDP recommendations.'
+          }
+          action={
+            !isAdmin && (
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingFaculty(null);
+                    setFormError('');
+                    setFormOpen(true);
+                  }}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  + Create My Profile
+                </button>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('documents')}
+                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Upload Resume / LinkedIn
+                  </button>
+                )}
+              </div>
+            )
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -317,6 +348,8 @@ export function FacultyPage({
       <FacultyFormModal
         open={formOpen}
         initialFaculty={editingFaculty}
+        defaultName={!isAdmin ? user?.name || '' : ''}
+        defaultEmail={!isAdmin ? user?.email || '' : ''}
         availableSubjects={subjects}
         availableInterests={interests}
         busy={saving}

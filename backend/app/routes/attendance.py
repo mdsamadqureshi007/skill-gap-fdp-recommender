@@ -1,12 +1,13 @@
 """REST API routes for FDP attendance history."""
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from app.models.attendance_model import (
     create_attendance,
     delete_attendance,
     list_attendance,
 )
 from app.utils.validators import (
+    ForbiddenError,
     ValidationError,
     require_iso_date,
     require_positive_int,
@@ -36,6 +37,17 @@ def get_all_attendance():
         except ValueError as exc:
             raise ValidationError("Query param 'fdp_id' must be an integer.") from exc
 
+    user = getattr(g, "current_user", None)
+    if isinstance(user, dict) and user.get("role") != "admin":
+        own_id = user.get("faculty_id")
+        if parsed_fac is not None and parsed_fac != own_id:
+            raise ForbiddenError(
+                "You are not authorized to view another faculty member's attendance."
+            )
+        parsed_fac = own_id
+        if parsed_fac is None:
+            return jsonify({"attendance": [], "count": 0}), 200
+
     items = list_attendance(faculty_id=parsed_fac, fdp_id=parsed_fdp)
     return jsonify({"attendance": items, "count": len(items)}), 200
 
@@ -62,6 +74,12 @@ def add_attendance():
         "certificate_ref": cert_raw.strip() if isinstance(cert_raw, str) and cert_raw.strip() else None,
         "notes": notes_raw.strip() if isinstance(notes_raw, str) and notes_raw.strip() else None,
     }
+    user = getattr(g, "current_user", None)
+    if isinstance(user, dict) and user.get("role") != "admin":
+        if data["faculty_id"] != user.get("faculty_id"):
+            raise ForbiddenError(
+                "You are not authorized to record attendance for another faculty member."
+            )
     created = create_attendance(data)
     return (
         jsonify({"attendance": created, "message": "Attendance recorded."}),

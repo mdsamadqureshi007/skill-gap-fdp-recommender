@@ -168,6 +168,35 @@ export function DashboardPage({
 
       <DisclaimerBanner text={data.disclaimer} />
 
+      {!isAdmin && !user?.faculty_id && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-5 space-y-3">
+          <div>
+            <h3 className="text-base font-semibold text-indigo-950">
+              Complete Your Faculty Profile to Unlock Skill Gaps &amp; Recommendations
+            </h3>
+            <p className="mt-1 text-xs text-indigo-900">
+              The shared FDP catalogue has {totals.total_fdps} program(s) ready. Upload your resume or create your profile so the AI engine can match FDPs to your subjects and research interests.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate('documents')}
+              className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Upload Resume / LinkedIn
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate('faculty')}
+              className="rounded-lg border border-indigo-300 bg-white px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-50"
+            >
+              Create My Faculty Profile
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Total Faculty Members"

@@ -4,7 +4,7 @@ import sqlite3
 from typing import Any
 
 from app.database.db import db_session, get_db_connection
-from app.utils.validators import ConflictError, NotFoundError
+from app.utils.validators import ConflictError, ForbiddenError, NotFoundError
 
 
 def public_user_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
@@ -125,19 +125,118 @@ def get_user_by_id(
 def reconcile_faculty_link(
     user: dict[str, Any], *, db_path: str | None = None
 ) -> dict[str, Any]:
-    """If a faculty user has no linked faculty_id yet, attach a matching faculty record by email."""
+    """If a faculty user has no linked faculty_id yet, attach an unowned matching faculty record by email."""
     if user.get("role") != "faculty" or user.get("faculty_id") is not None:
         return user
     matched_id = find_matching_faculty_id_by_email(user["email"], db_path=db_path)
     if matched_id is None:
         return user
     with db_session(db_path) as conn:
+        owner = conn.execute(
+            "SELECT id FROM users WHERE faculty_id = ? AND id != ? LIMIT 1",
+            (matched_id, user["id"]),
+        ).fetchone()
+        if owner is not None:
+            return user
         conn.execute(
             "UPDATE users SET faculty_id = ?, updated_at = datetime('now') WHERE id = ? AND faculty_id IS NULL",
             (matched_id, user["id"]),
         )
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
         return public_user_dict(row)
+
+
+def link_user_to_faculty(
+    user_id: int,
+    faculty_id: int,
+    *,
+    conn: sqlite3.Connection | None = None,
+    db_path: str | None = None,
+) -> dict[str, Any]:
+    """Conditionally bind an unlinked user account (faculty_id IS NULL) without overwriting existing links."""
+
+    def _run(active_conn: sqlite3.Connection) -> dict[str, Any]:
+        cur = active_conn.execute(
+            """
+            UPDATE users
+            SET faculty_id = ?, updated_at = datetime('now')
+            WHERE id = ?
+              AND faculty_id IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM users AS existing
+                  WHERE existing.faculty_id = ? AND existing.id != ?
+              )
+            """,
+            (faculty_id, user_id, faculty_id, user_id),
+        )
+        if cur.rowcount == 0:
+            row = active_conn.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(f"User with ID {user_id} was not found.")
+            existing_fac_id = row["faculty_id"]
+            if existing_fac_id == faculty_id:
+                raise ConflictError(
+                    "User account is already linked to this faculty profile."
+                )
+            if existing_fac_id is not None:
+                raise ForbiddenError(
+                    "User account is already linked to another faculty profile."
+                )
+            owner = active_conn.execute(
+                "SELECT id FROM users WHERE faculty_id = ? AND id != ? LIMIT 1",
+                (faculty_id, user_id),
+            ).fetchone()
+            if owner is not None:
+                raise ConflictError(
+                    "This faculty profile is already linked to another user account."
+                )
+            raise ConflictError("Unable to link user account to faculty profile.")
+        row = active_conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        return public_user_dict(row)
+
+    if conn is not None:
+        return _run(conn)
+    with db_session(db_path) as active_conn:
+        return _run(active_conn)
+
+
+def is_email_claimed_by_other_user(
+    email: str, current_user_id: int, *, db_path: str | None = None
+) -> bool:
+    """Return True if email belongs to another user account or unowned other faculty profile."""
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return False
+    conn = get_db_connection(db_path)
+    try:
+        other_user = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ? LIMIT 1",
+            (normalized, current_user_id),
+        ).fetchone()
+        if other_user is not None:
+            return True
+        user_row = conn.execute(
+            "SELECT faculty_id FROM users WHERE id = ? LIMIT 1",
+            (current_user_id,),
+        ).fetchone()
+        own_faculty_id = user_row["faculty_id"] if user_row else None
+        if own_faculty_id is None:
+            other_fac = conn.execute(
+                "SELECT id FROM faculty WHERE LOWER(email) = LOWER(?) LIMIT 1",
+                (normalized,),
+            ).fetchone()
+        else:
+            other_fac = conn.execute(
+                "SELECT id FROM faculty WHERE LOWER(email) = LOWER(?) AND id != ? LIMIT 1",
+                (normalized, own_faculty_id),
+            ).fetchone()
+        return other_fac is not None
+    finally:
+        conn.close()
 
 
 def update_user_last_login(
