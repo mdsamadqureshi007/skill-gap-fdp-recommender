@@ -307,7 +307,9 @@ def test_vector_sync_failure_retry_idempotency_expired_and_full_api(tmp_path):
             "GROQ_API_KEY": "",
         }
     )
-    client = app.test_client()
+    from tests.auth_test_helpers import login_as_admin
+
+    client = login_as_admin(app, db_file)
     cats = {c["slug"]: c["id"] for c in client.get("/api/categories").get_json()["categories"]}
 
     # Presets endpoint returns expected academic source templates

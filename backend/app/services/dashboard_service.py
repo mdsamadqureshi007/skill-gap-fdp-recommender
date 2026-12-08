@@ -6,33 +6,66 @@ from app.models.taxonomy_model import list_skill_categories
 from app.services.skill_gap_service import FRAMING_DISCLAIMER, analyze_faculty_skill_gaps
 
 
-def get_dashboard_summary(db_path: str | None = None) -> dict:
+def get_dashboard_summary(
+    db_path: str | None = None,
+    *,
+    restrict_faculty_id: int | None = None,
+    is_faculty_scoped: bool = False,
+) -> dict:
     """Compute overall KPIs, category coverage stats, and faculty coverage rows."""
     conn = get_db_connection(db_path)
     try:
-        total_faculty = conn.execute("SELECT COUNT(*) FROM faculty").fetchone()[0]
-        real_faculty = conn.execute(
-            "SELECT COUNT(*) FROM faculty WHERE is_synthetic = 0"
-        ).fetchone()[0]
-        synthetic_faculty = total_faculty - real_faculty
         total_fdps = conn.execute("SELECT COUNT(*) FROM fdps").fetchone()[0]
         real_fdps = conn.execute(
             "SELECT COUNT(*) FROM fdps WHERE is_synthetic = 0"
         ).fetchone()[0]
         synthetic_fdps = total_fdps - real_fdps
-        total_attendance = conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0]
         total_categories = conn.execute(
             "SELECT COUNT(*) FROM skill_categories"
         ).fetchone()[0]
 
-        dept_rows = conn.execute(
-            """
-            SELECT department, COUNT(*) AS faculty_count
-            FROM faculty
-            GROUP BY department
-            ORDER BY faculty_count DESC, department
-            """
-        ).fetchall()
+        if is_faculty_scoped:
+            if restrict_faculty_id is None:
+                total_faculty = real_faculty = synthetic_faculty = total_attendance = 0
+                dept_rows = []
+            else:
+                total_faculty = conn.execute(
+                    "SELECT COUNT(*) FROM faculty WHERE id = ?",
+                    (restrict_faculty_id,),
+                ).fetchone()[0]
+                real_faculty = conn.execute(
+                    "SELECT COUNT(*) FROM faculty WHERE id = ? AND is_synthetic = 0",
+                    (restrict_faculty_id,),
+                ).fetchone()[0]
+                synthetic_faculty = total_faculty - real_faculty
+                total_attendance = conn.execute(
+                    "SELECT COUNT(*) FROM attendance WHERE faculty_id = ?",
+                    (restrict_faculty_id,),
+                ).fetchone()[0]
+                dept_rows = conn.execute(
+                    """
+                    SELECT department, COUNT(*) AS faculty_count
+                    FROM faculty
+                    WHERE id = ?
+                    GROUP BY department
+                    """,
+                    (restrict_faculty_id,),
+                ).fetchall()
+        else:
+            total_faculty = conn.execute("SELECT COUNT(*) FROM faculty").fetchone()[0]
+            real_faculty = conn.execute(
+                "SELECT COUNT(*) FROM faculty WHERE is_synthetic = 0"
+            ).fetchone()[0]
+            synthetic_faculty = total_faculty - real_faculty
+            total_attendance = conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0]
+            dept_rows = conn.execute(
+                """
+                SELECT department, COUNT(*) AS faculty_count
+                FROM faculty
+                GROUP BY department
+                ORDER BY faculty_count DESC, department
+                """
+            ).fetchall()
 
         fdp_cat_rows = conn.execute(
             """
@@ -50,6 +83,12 @@ def get_dashboard_summary(db_path: str | None = None) -> dict:
         conn.close()
 
     faculty_list = list_faculty(db_path=db_path)
+    if is_faculty_scoped:
+        faculty_list = (
+            [f for f in faculty_list if f["id"] == restrict_faculty_id]
+            if restrict_faculty_id is not None
+            else []
+        )
     categories = list_skill_categories(db_path=db_path)
 
     faculty_coverage: list[dict] = []

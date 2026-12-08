@@ -1,6 +1,7 @@
 """FastAPI route package aggregating all Skill Gap & FDP Recommender API routers."""
 
 from app.fastapi_routes.attendance import router as attendance_router
+from app.fastapi_routes.auth import router as auth_router
 from app.fastapi_routes.dashboard import router as dashboard_router
 from app.fastapi_routes.datasets import router as datasets_router
 from app.fastapi_routes.documents import router as documents_router
@@ -15,6 +16,7 @@ from app.fastapi_routes.taxonomy import router as taxonomy_router
 
 ALL_ROUTERS = (
     health_router,
+    auth_router,
     faculty_router,
     fdps_router,
     attendance_router,

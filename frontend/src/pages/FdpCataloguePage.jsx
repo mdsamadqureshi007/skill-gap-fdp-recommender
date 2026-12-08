@@ -6,6 +6,7 @@ import {
   ErrorBanner,
   LoadingState,
 } from '../components/StatusBanner';
+import { useAuth } from '../context/AuthContext';
 import {
   createFdp,
   deleteFdp,
@@ -18,6 +19,7 @@ import {
 } from '../services/api';
 
 export function FdpCataloguePage({ onNavigate, onDatasetChanged }) {
+  const { isAdmin } = useAuth();
   const [fdps, setFdps] = useState([]);
   const [categories, setCategories] = useState([]);
   const [vectorStatus, setVectorStatus] = useState(null);
@@ -122,36 +124,38 @@ export function FdpCataloguePage({ onNavigate, onDatasetChanged }) {
             Maintain available Faculty Development Programs and synchronize ChromaDB embeddings.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {onNavigate && (
+        {isAdmin && (
+          <div className="flex flex-wrap gap-2">
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('documents')}
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Upload FDP Doc / Text
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onNavigate('documents')}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              disabled={reindexing}
+              onClick={handleReindex}
+              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
             >
-              Upload FDP Doc / Text
+              {reindexing ? 'Indexing...' : 'Sync ChromaDB Embeddings'}
             </button>
-          )}
-          <button
-            type="button"
-            disabled={reindexing}
-            onClick={handleReindex}
-            className="rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
-          >
-            {reindexing ? 'Indexing...' : 'Sync ChromaDB Embeddings'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingFdp(null);
-              setFormError('');
-              setFormOpen(true);
-            }}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          >
-            + Add FDP Program
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingFdp(null);
+                setFormError('');
+                setFormOpen(true);
+              }}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              + Add FDP Program
+            </button>
+          </div>
+        )}
       </div>
 
       {vectorStatus && (
@@ -290,40 +294,44 @@ export function FdpCataloguePage({ onNavigate, onDatasetChanged }) {
                 {fdp.vector_sync_status && fdp.vector_sync_status !== 'synced' && (
                   <div className="mt-2 flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
                     <span>Vector Sync: {fdp.vector_sync_status}</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await retryFdpVectorSync(fdp.id);
-                        await loadData();
-                      }}
-                      className="rounded bg-amber-600 px-2 py-0.5 font-semibold text-white hover:bg-amber-700"
-                    >
-                      Retry Sync
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await retryFdpVectorSync(fdp.id);
+                          await loadData();
+                        }}
+                        className="rounded bg-amber-600 px-2 py-0.5 font-semibold text-white hover:bg-amber-700"
+                      >
+                        Retry Sync
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
-              <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingFdp(fdp);
-                    setFormError('');
-                    setFormOpen(true);
-                  }}
-                  className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(fdp)}
-                  className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                >
-                  Delete
-                </button>
-              </div>
+              {isAdmin && (
+                <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingFdp(fdp);
+                      setFormError('');
+                      setFormOpen(true);
+                    }}
+                    className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(fdp)}
+                    className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
             </article>
           ))}
         </div>

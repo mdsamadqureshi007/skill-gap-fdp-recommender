@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 from typing import Any
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -10,6 +11,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from app.config import Config
 from app.database.db import init_db
 from app.routes.attendance import attendance_bp
+from app.routes.auth import auth_bp
 from app.routes.dashboard import dashboard_bp
 from app.routes.datasets import datasets_bp
 from app.routes.documents import documents_bp
@@ -21,7 +23,12 @@ from app.routes.health import health_bp
 from app.routes.recommendations import recommendations_bp
 from app.routes.skill_gaps import skill_gaps_bp
 from app.routes.taxonomy import taxonomy_bp
-from app.utils.validators import ApiError
+from app.services.auth_service import (
+    authenticate_request_credentials,
+    bootstrap_admin_from_env,
+    validate_jwt_configuration,
+)
+from app.utils.validators import ApiError, ForbiddenError
 
 
 def create_app(config_override: dict[str, Any] | None = None):
@@ -51,12 +58,69 @@ def create_flask_app(config_override: dict | None = None) -> Flask:
     if config_override:
         app.config.update(config_override)
 
+    validate_jwt_configuration(app.config)
     init_db(app.config["DATABASE_PATH"])
+    bootstrap_admin_from_env(app.config["DATABASE_PATH"])
 
     CORS(
         app,
         resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
+        supports_credentials=True,
     )
+
+    @app.before_request
+    def enforce_flask_auth_guard():
+        from flask import g
+
+        if request.method == "OPTIONS":
+            return None
+        public_paths = {"/api/health", "/api/auth/login", "/api/auth/register"}
+        if request.path in public_paths or not request.path.startswith("/api/"):
+            return None
+
+        user, claims = authenticate_request_credentials(
+            method=request.method,
+            cookies=request.cookies,
+            headers=request.headers,
+        )
+        g.current_user = user
+        g.auth_claims = claims
+
+        if user.get("role") != "admin":
+            if (
+                request.path.startswith("/api/external-fdps")
+                or (
+                    request.path.startswith("/api/datasets")
+                    and not request.path.startswith("/api/datasets/template/")
+                )
+                or request.path == "/api/embeddings/reindex"
+                or request.path == "/api/documents/extract-fdp"
+                or (request.path in {"/api/subjects", "/api/research-interests"} and request.method != "GET")
+                or (request.path.startswith("/api/fdps") and request.method != "GET")
+                or (request.path.startswith("/api/faculty") and request.method == "DELETE")
+                or (request.path.startswith("/api/attendance") and request.method == "DELETE")
+            ):
+                raise ForbiddenError("Administrator access is required for this resource.")
+
+            own_fac_id = user.get("faculty_id")
+            for pattern in (
+                r"^/api/faculty/(\d+)(?:/confirm-merge)?$",
+                r"^/api/skill-gaps/(\d+)$",
+                r"^/api/recommendations/(\d+)$",
+            ):
+                m = re.match(pattern, request.path)
+                if m and int(m.group(1)) != own_fac_id:
+                    raise ForbiddenError(
+                        "You are not authorized to access another faculty member's profile or recommendations."
+                    )
+
+            if request.path == "/api/attendance" and request.method == "GET":
+                raw_fid = request.args.get("faculty_id")
+                if raw_fid and raw_fid.isdigit() and int(raw_fid) != own_fac_id:
+                    raise ForbiddenError(
+                        "You are not authorized to access another faculty member's attendance."
+                    )
+        return None
 
     @app.after_request
     def apply_security_headers(response):
@@ -70,6 +134,7 @@ def create_flask_app(config_override: dict | None = None) -> Flask:
         return response
 
     app.register_blueprint(health_bp)
+    app.register_blueprint(auth_bp)
     app.register_blueprint(faculty_bp)
     app.register_blueprint(fdps_bp)
     app.register_blueprint(attendance_bp)

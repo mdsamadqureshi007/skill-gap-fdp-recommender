@@ -4,6 +4,7 @@ import pytest
 
 from app import create_app
 from app.database.seed import seed_database
+from tests.auth_test_helpers import login_as_admin
 
 
 @pytest.fixture()
@@ -17,7 +18,7 @@ def client(tmp_path):
             "DISABLE_VECTOR_AUTO_SYNC": True,
         }
     )
-    return app.test_client()
+    return login_as_admin(app, db_file)
 
 
 def test_faculty_crud_and_validation(client):

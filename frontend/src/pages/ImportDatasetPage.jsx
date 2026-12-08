@@ -3,6 +3,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { ErrorBanner, LoadingState } from '../components/StatusBanner';
 import {
   clearDemoDataset,
+  downloadCsvFile,
   fetchImportHistory,
   getExportCsvUrl,
   getImportErrorCsvUrl,
@@ -165,6 +166,15 @@ export function ImportDatasetPage({ onDatasetChanged }) {
     ? preview.field_specs.required.filter((f) => !mapping[f])
     : [];
 
+  const handleCsvDownload = async (path, fallbackFilename) => {
+    setError('');
+    try {
+      await downloadCsvFile(path, fallbackFilename);
+    } catch (err) {
+      setError(err.message || 'Failed to download CSV file.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -193,13 +203,18 @@ export function ImportDatasetPage({ onDatasetChanged }) {
           <h3 className="text-base font-semibold text-slate-900">
             1. Upload CSV or Excel (.xlsx) Spreadsheet
           </h3>
-          <a
-            href={getTemplateCsvUrl(datasetType)}
-            download
+          <button
+            type="button"
+            onClick={() =>
+              handleCsvDownload(
+                getTemplateCsvUrl(datasetType),
+                `${datasetType}_template.csv`
+              )
+            }
             className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
           >
             Download {datasetType.toUpperCase()} CSV Template
-          </a>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -293,7 +308,16 @@ export function ImportDatasetPage({ onDatasetChanged }) {
             {allTargetFields.map((field) => {
               const isRequired = preview.field_specs.required.includes(field);
               const isUnmappedReq = isRequired && !mapping[field];
-              return (
+              const handleCsvDownload = async (path, fallbackFilename) => {
+    setError('');
+    try {
+      await downloadCsvFile(path, fallbackFilename);
+    } catch (err) {
+      setError(err.message || 'Failed to download CSV file.');
+    }
+  };
+
+  return (
                 <div
                   key={field}
                   className={`rounded-lg border p-2.5 ${
@@ -390,13 +414,18 @@ export function ImportDatasetPage({ onDatasetChanged }) {
               {importResult.failed_count} failed
             </p>
             {importResult.import_id && importResult.errors.length > 0 && (
-              <a
-                href={getImportErrorCsvUrl(importResult.import_id)}
-                download
+              <button
+                type="button"
+                onClick={() =>
+                  handleCsvDownload(
+                    getImportErrorCsvUrl(importResult.import_id),
+                    `import_errors_${importResult.import_id}.csv`
+                  )
+                }
                 className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 border border-rose-200 hover:bg-rose-50"
               >
                 Download Error Report (CSV)
-              </a>
+              </button>
             )}
           </div>
           {importResult.errors?.length > 0 && (
@@ -448,27 +477,42 @@ export function ImportDatasetPage({ onDatasetChanged }) {
               : 'Exact verbatim strings are exported without adding apostrophes so re-importing preserves leading punctuation losslessly.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <a
-              href={getExportCsvUrl('faculty', exportMode)}
-              download
+            <button
+              type="button"
+              onClick={() =>
+                handleCsvDownload(
+                  getExportCsvUrl('faculty', exportMode),
+                  'faculty_export.csv'
+                )
+              }
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Export Faculty CSV
-            </a>
-            <a
-              href={getExportCsvUrl('fdps', exportMode)}
-              download
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                handleCsvDownload(
+                  getExportCsvUrl('fdps', exportMode),
+                  'fdps_export.csv'
+                )
+              }
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Export FDPs CSV
-            </a>
-            <a
-              href={getExportCsvUrl('attendance', exportMode)}
-              download
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                handleCsvDownload(
+                  getExportCsvUrl('attendance', exportMode),
+                  'attendance_export.csv'
+                )
+              }
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Export Attendance CSV
-            </a>
+            </button>
           </div>
         </section>
 
@@ -544,13 +588,18 @@ export function ImportDatasetPage({ onDatasetChanged }) {
                     <td className="px-4 py-2.5 text-rose-700">{h.failed_count}</td>
                     <td className="px-4 py-2.5 text-right">
                       {h.skipped_duplicates + h.failed_count > 0 ? (
-                        <a
-                          href={getImportErrorCsvUrl(h.id)}
-                          download
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCsvDownload(
+                              getImportErrorCsvUrl(h.id),
+                              `import_errors_${h.id}.csv`
+                            )
+                          }
                           className="text-indigo-600 font-medium hover:underline"
                         >
                           Download CSV
-                        </a>
+                        </button>
                       ) : (
                         <span className="text-slate-400">None</span>
                       )}

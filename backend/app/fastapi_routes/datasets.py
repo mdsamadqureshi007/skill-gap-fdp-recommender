@@ -1,7 +1,7 @@
 """FastAPI REST routes for dataset CSV/Excel import, export, templates, and demo mode."""
 
 import json
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.fastapi_routes._helpers import (
@@ -9,6 +9,7 @@ from app.fastapi_routes._helpers import (
     get_cfg_value,
     read_json_object,
 )
+from app.fastapi_routes.auth_deps import get_current_user, require_admin
 from app.services.dataset_service import (
     DATASET_FIELD_SPECS,
     clear_demo_sample_dataset,
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
 
 @router.post("/preview")
-async def preview_dataset(request: Request):
+async def preview_dataset(request: Request, _admin: dict = Depends(require_admin)):
     form = await request.form()
     dataset_type = str(form.get("dataset_type") or "").strip()
     if dataset_type not in DATASET_FIELD_SPECS:
@@ -55,7 +56,7 @@ async def preview_dataset(request: Request):
 
 
 @router.post("/import")
-async def import_dataset(request: Request):
+async def import_dataset(request: Request, _admin: dict = Depends(require_admin)):
     sync_vectors = not bool(get_cfg_value("DISABLE_VECTOR_AUTO_SYNC", False))
     content_type = (request.headers.get("content-type") or "").lower()
 
@@ -112,13 +113,13 @@ async def import_dataset(request: Request):
 
 
 @router.get("/history")
-def dataset_history():
+def dataset_history(_admin: dict = Depends(require_admin)):
     history = list_import_history()
     return {"history": history, "count": len(history)}
 
 
 @router.get("/history/{import_id}/errors.csv")
-def download_error_report(import_id: int):
+def download_error_report(import_id: int, _admin: dict = Depends(require_admin)):
     csv_text = get_import_error_csv(import_id)
     return Response(
         content=csv_text,
@@ -130,7 +131,11 @@ def download_error_report(import_id: int):
 
 
 @router.get("/export/{dataset_type}")
-def export_dataset(dataset_type: str, mode: str = "spreadsheet_safe"):
+def export_dataset(
+    dataset_type: str,
+    mode: str = "spreadsheet_safe",
+    _admin: dict = Depends(require_admin),
+):
     export_mode = mode.strip() or "spreadsheet_safe"
     csv_text = export_dataset_csv(dataset_type, export_mode=export_mode)
     return Response(
@@ -144,7 +149,7 @@ def export_dataset(dataset_type: str, mode: str = "spreadsheet_safe"):
 
 
 @router.get("/template/{dataset_type}")
-def download_template(dataset_type: str):
+def download_template(dataset_type: str, _user: dict = Depends(get_current_user)):
     csv_text = get_template_csv(dataset_type)
     return Response(
         content=csv_text,
@@ -156,7 +161,7 @@ def download_template(dataset_type: str):
 
 
 @router.post("/demo/load", status_code=201)
-def load_demo():
+def load_demo(_admin: dict = Depends(require_admin)):
     sync_vectors = not bool(get_cfg_value("DISABLE_VECTOR_AUTO_SYNC", False))
     res = load_demo_sample_dataset(sync_vectors=sync_vectors)
     return JSONResponse(
@@ -166,7 +171,7 @@ def load_demo():
 
 
 @router.post("/demo/clear")
-def clear_demo():
+def clear_demo(_admin: dict = Depends(require_admin)):
     sync_vectors = not bool(get_cfg_value("DISABLE_VECTOR_AUTO_SYNC", False))
     res = clear_demo_sample_dataset(sync_vectors=sync_vectors)
     return {

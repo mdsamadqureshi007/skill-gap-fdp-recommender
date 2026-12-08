@@ -1,6 +1,6 @@
 """FastAPI REST routes for external FDP source management and staging/review queue."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from app.fastapi_routes._helpers import (
@@ -8,6 +8,7 @@ from app.fastapi_routes._helpers import (
     get_cfg_value,
     read_json_object,
 )
+from app.fastapi_routes.auth_deps import require_admin
 from app.services.external_fdp_service import (
     EXTERNAL_SOURCE_PRESETS,
     approve_staged_fdp,
@@ -24,7 +25,11 @@ from app.services.external_fdp_service import (
     update_staged_fdp,
 )
 
-router = APIRouter(prefix="/api/external-fdps", tags=["external-fdps"])
+router = APIRouter(
+    prefix="/api/external-fdps",
+    tags=["external-fdps"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 @router.get("/presets")

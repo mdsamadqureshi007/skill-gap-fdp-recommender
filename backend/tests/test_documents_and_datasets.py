@@ -135,8 +135,10 @@ def empty_app(tmp_path):
 
 
 def test_app_starts_empty_without_automatic_synthetic_seeding(empty_app):
-    app, _, _ = empty_app
-    client = app.test_client()
+    from tests.auth_test_helpers import login_as_admin
+
+    app, db_file, _ = empty_app
+    client = login_as_admin(app, db_file)
 
     dash = client.get("/api/dashboard").get_json()
     assert dash["totals"]["total_faculty"] == 0
@@ -151,8 +153,10 @@ def test_app_starts_empty_without_automatic_synthetic_seeding(empty_app):
 
 
 def test_pdf_docx_doc_and_text_extraction_without_auto_saving(empty_app):
-    app, _, _ = empty_app
-    client = app.test_client()
+    from tests.auth_test_helpers import login_as_admin
+
+    app, db_file, _ = empty_app
+    client = login_as_admin(app, db_file)
 
     # 1. Multi-page PDF extraction -> preview only, DB stays empty
     pdf_bytes = _build_minimal_text_pdf(
@@ -273,8 +277,10 @@ def test_groq_extraction_mock_and_no_fabrication(empty_app):
 
 
 def test_csv_excel_import_duplicates_export_and_real_recommendations(empty_app):
+    from tests.auth_test_helpers import login_as_admin
+
     app, db_file, chroma_dir = empty_app
-    client = app.test_client()
+    client = login_as_admin(app, db_file)
 
     # 1. Upload & preview Faculty XLSX
     xlsx_bytes = _build_xlsx_bytes(
@@ -404,8 +410,10 @@ def test_csv_excel_import_duplicates_export_and_real_recommendations(empty_app):
 
 
 def test_fdp_csv_import_aliases_optional_fields_and_exact_errors(empty_app):
-    app, _, chroma_dir = empty_app
-    client = app.test_client()
+    from tests.auth_test_helpers import login_as_admin
+
+    app, db_file, chroma_dir = empty_app
+    client = login_as_admin(app, db_file)
 
     # CSV using common aliases (fdp_id, fdp_title, skill_categories, duration) & empty optional columns
     alias_csv = (
@@ -478,8 +486,10 @@ def test_fdp_csv_import_aliases_optional_fields_and_exact_errors(empty_app):
 
 
 def test_real_world_dates_duration_days_semicolon_csv_and_nlp_inference(empty_app):
-    app, _, _ = empty_app
-    client = app.test_client()
+    from tests.auth_test_helpers import login_as_admin
+
+    app, db_file, _ = empty_app
+    client = login_as_admin(app, db_file)
 
     # 1. Semicolon-delimited Faculty CSV + NLP research interest inference
     fac_csv = (

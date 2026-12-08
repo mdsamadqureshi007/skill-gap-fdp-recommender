@@ -419,6 +419,8 @@ def test_stale_null_category_backfill_preserves_existing_mappings(tmp_path):
 
 def test_csv_formula_injection_and_fdp_secondary_roundtrip(tmp_path):
     """Regression: CSV export sanitizes formulas and preserves secondary_categories across export/re-import."""
+    from tests.auth_test_helpers import login_as_admin
+
     db_src = str(tmp_path / "src.db")
     app_src = create_app(
         {
@@ -427,7 +429,7 @@ def test_csv_formula_injection_and_fdp_secondary_roundtrip(tmp_path):
             "DISABLE_VECTOR_AUTO_SYNC": True,
         }
     )
-    c_src = app_src.test_client()
+    c_src = login_as_admin(app_src, db_src)
     cats = _cat_map(db_src)
 
     # Create faculty with formula injection strings
@@ -479,7 +481,7 @@ def test_csv_formula_injection_and_fdp_secondary_roundtrip(tmp_path):
             "DISABLE_VECTOR_AUTO_SYNC": True,
         }
     )
-    c_dst = app_dst.test_client()
+    c_dst = login_as_admin(app_dst, db_dst)
     prev = c_dst.post(
         "/api/datasets/preview",
         data={"dataset_type": "fdps", "file": (io.BytesIO(fdp_csv_bytes), "exported_fdps.csv")},
@@ -563,6 +565,8 @@ def test_pii_minimization_security_headers_max_size_and_logging(tmp_path, caplog
     assert "[REDACTED_PHONE]" in sent
     assert preview["extracted"]["email"] == "faculty.private@college.edu"
 
+    from tests.auth_test_helpers import login_as_admin
+
     # 3. Flask security headers + 413 Payload Too Large + structured warning on deferred sync
     app = create_app(
         {
@@ -571,7 +575,7 @@ def test_pii_minimization_security_headers_max_size_and_logging(tmp_path, caplog
             "MAX_CONTENT_LENGTH": 200,
         }
     )
-    client = app.test_client()
+    client = login_as_admin(app, db_file)
 
     health_res = client.get("/api/health")
     assert health_res.headers.get("X-Content-Type-Options") == "nosniff"
@@ -935,6 +939,8 @@ def test_csv_export_modes_negative_numbers_and_lossless_roundtrip(tmp_path):
         == "- Intensive workshop on RAG and ChromaDB evaluation."
     )
 
+    from tests.auth_test_helpers import login_as_admin
+
     db_src = str(tmp_path / "rt_src.db")
     app_src = create_app(
         {
@@ -943,7 +949,7 @@ def test_csv_export_modes_negative_numbers_and_lossless_roundtrip(tmp_path):
             "DISABLE_VECTOR_AUTO_SYNC": True,
         }
     )
-    c_src = app_src.test_client()
+    c_src = login_as_admin(app_src, db_src)
     cats = _cat_map(db_src)
 
     # Negative-number-like text + hyphen-prefixed text + authentic leading apostrophe
@@ -999,7 +1005,7 @@ def test_csv_export_modes_negative_numbers_and_lossless_roundtrip(tmp_path):
             "DISABLE_VECTOR_AUTO_SYNC": True,
         }
     )
-    c_dst = app_dst.test_client()
+    c_dst = login_as_admin(app_dst, db_dst)
     prev = c_dst.post(
         "/api/datasets/preview",
         data={"dataset_type": "fdps", "file": (io.BytesIO(rt_bytes), "roundtrip.csv")},

@@ -32,9 +32,11 @@ class _SpyGroq:
 
 
 def test_linkedin_url_validation_and_crud(tmp_path):
+    from tests.auth_test_helpers import login_as_admin
+
     db_file = str(tmp_path / "linkedin_crud.db")
     app = create_app({"TESTING": True, "DATABASE_PATH": db_file, "DISABLE_VECTOR_AUTO_SYNC": True})
-    client = app.test_client()
+    client = login_as_admin(app, db_file)
 
     # Reject invalid LinkedIn URLs
     for bad_url in [
@@ -80,9 +82,11 @@ def test_linkedin_url_validation_and_crud(tmp_path):
 
 
 def test_linkedin_pdf_upload_extraction_privacy_and_selective_merge(tmp_path):
+    from tests.auth_test_helpers import login_as_admin
+
     db_file = str(tmp_path / "linkedin_merge.db")
     app = create_app({"TESTING": True, "DATABASE_PATH": db_file, "DISABLE_VECTOR_AUTO_SYNC": True})
-    client = app.test_client()
+    client = login_as_admin(app, db_file)
 
     # Pre-existing faculty member with curated data that must not be blindly overwritten
     seed_fac = client.post(
@@ -231,9 +235,11 @@ def test_linkedin_pdf_upload_extraction_privacy_and_selective_merge(tmp_path):
 
 def test_import_from_linkedin_url_unavailable_api_oidc_and_pdf_fallback(tmp_path):
     """Test URL import: rejects invalid URLs, avoids scraping, supports OIDC /v2/userinfo, and guides PDF fallback."""
+    from tests.auth_test_helpers import login_as_admin
+
     db_file = str(tmp_path / "linkedin_url_import.db")
     app = create_app({"TESTING": True, "DATABASE_PATH": db_file, "DISABLE_VECTOR_AUTO_SYNC": True})
-    client = app.test_client()
+    client = login_as_admin(app, db_file)
 
     fac = client.post(
         "/api/faculty",

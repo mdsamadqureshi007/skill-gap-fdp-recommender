@@ -53,6 +53,25 @@ def test_fastapi_default_openapi_and_endpoint_parity(tmp_path):
     assert hjson["status"] == "ok"
     assert hjson["framework"] == "fastapi"
 
+    # Unauthenticated request to protected resource is blocked cleanly with 401
+    unauth = client.get("/api/faculty/999999")
+    assert unauth.status_code == 401
+
+    # Authenticate via real admin login and verify 404 Not Found + Prometheus metrics
+    from app.services.auth_service import create_admin_user
+
+    create_admin_user(
+        name="FastAPI Admin",
+        email="fa.admin@college.edu",
+        password="AdminPass123!",
+        db_path=db_file,
+    )
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "fa.admin@college.edu", "password": "AdminPass123!"},
+    )
+    assert login_res.status_code == 200
+
     # Trigger a 404 to populate error metrics as well
     miss = client.get("/api/faculty/999999")
     assert miss.status_code == 404

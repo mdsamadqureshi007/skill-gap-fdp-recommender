@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ErrorBanner } from '../components/StatusBanner';
+import { useAuth } from '../context/AuthContext';
 import {
   confirmMergeFacultyProfile,
   createFaculty,
@@ -23,6 +24,7 @@ function csvToList(text) {
 }
 
 export function DocumentUploadPage({ onSaved }) {
+  const { isAdmin } = useAuth();
   const [docKind, setDocKind] = useState('faculty'); // 'faculty' | 'linkedin_pdf' | 'linkedin_url' | 'fdp'
   const [inputMode, setInputMode] = useState('file'); // 'file' | 'text'
   const [file, setFile] = useState(null);
@@ -358,20 +360,22 @@ export function DocumentUploadPage({ onSaved }) {
           >
             Import from LinkedIn URL
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDocKind('fdp');
-              resetPreview();
-            }}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold ${
-              docKind === 'fdp'
-                ? 'bg-indigo-600 text-white'
-                : 'border border-slate-300 bg-white text-slate-700'
-            }`}
-          >
-            FDP Brochure / Document / Text
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setDocKind('fdp');
+                resetPreview();
+              }}
+              className={`rounded-lg px-4 py-2 text-xs font-semibold ${
+                docKind === 'fdp'
+                  ? 'bg-indigo-600 text-white'
+                  : 'border border-slate-300 bg-white text-slate-700'
+              }`}
+            >
+              FDP Brochure / Document / Text
+            </button>
+          )}
         </div>
 
         {(docKind === 'faculty' || docKind === 'linkedin_pdf' || docKind === 'linkedin_url') && (

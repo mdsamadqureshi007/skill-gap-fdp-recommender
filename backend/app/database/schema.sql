@@ -224,3 +224,29 @@ CREATE INDEX IF NOT EXISTS idx_attendance_faculty ON attendance(faculty_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_fdp ON attendance(fdp_id);
 CREATE INDEX IF NOT EXISTS idx_faculty_updates_faculty ON faculty_profile_updates(faculty_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_external_staging_status ON external_fdp_staging(review_status, extraction_status);
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'faculty' CHECK (role IN ('admin', 'faculty')),
+    faculty_id INTEGER,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_login_at TEXT,
+    FOREIGN KEY (faculty_id) REFERENCES faculty(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_revoked_tokens (
+    jti TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    revoked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_faculty_id ON users(faculty_id);
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires ON auth_revoked_tokens(expires_at);

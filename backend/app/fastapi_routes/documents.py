@@ -1,6 +1,6 @@
 """FastAPI REST routes for resume and FDP document upload + extraction preview."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.ai.extractor import (
     extract_faculty_profile_preview,
@@ -12,6 +12,11 @@ from app.fastapi_routes._helpers import (
     get_cfg_value,
     parse_optional_int_param,
     read_json_object,
+)
+from app.fastapi_routes.auth_deps import (
+    assert_faculty_access,
+    get_current_user,
+    require_admin,
 )
 from app.services.document_service import extract_text_from_upload
 from app.utils.validators import ValidationError
@@ -90,10 +95,14 @@ async def _extract_input_and_metadata(
 
 
 @router.post("/extract-faculty")
-async def extract_faculty_document(request: Request):
+async def extract_faculty_document(
+    request: Request, user: dict = Depends(get_current_user)
+):
     text, source_label, filename, raw_kind, target_faculty_id = (
         await _extract_input_and_metadata(request)
     )
+    if target_faculty_id is not None:
+        assert_faculty_access(user, target_faculty_id)
     if raw_kind == "linkedin_pdf":
         source_type = "linkedin_pdf_extracted"
     else:
@@ -110,7 +119,9 @@ async def extract_faculty_document(request: Request):
 
 
 @router.post("/import-linkedin-url")
-async def import_linkedin_url(request: Request):
+async def import_linkedin_url(
+    request: Request, user: dict = Depends(get_current_user)
+):
     """Validate a LinkedIn URL (no scraping) and return editable preview or PDF fallback guidance."""
     payload = await read_json_object(request)
     raw_url = str(payload.get("linkedin_url") or "").strip()
@@ -120,6 +131,8 @@ async def import_linkedin_url(request: Request):
         "target_faculty_id",
         source="Field",
     )
+    if target_faculty_id is not None:
+        assert_faculty_access(user, target_faculty_id)
 
     oidc_token = (
         payload.get("oidc_access_token")
@@ -134,7 +147,9 @@ async def import_linkedin_url(request: Request):
 
 
 @router.post("/extract-fdp")
-async def extract_fdp_document(request: Request):
+async def extract_fdp_document(
+    request: Request, _admin: dict = Depends(require_admin)
+):
     text, source_label, filename, _, _ = await _extract_input_and_metadata(request)
     source_type = (
         "document_extracted" if source_label == "document_upload" else "text_extracted"

@@ -60,8 +60,10 @@ def test_subject_research_divergence_detected(seeded_db):
 
 
 def test_skill_gap_endpoint(seeded_db):
+    from tests.auth_test_helpers import login_as_admin
+
     app = create_app({"TESTING": True, "DATABASE_PATH": seeded_db})
-    client = app.test_client()
+    client = login_as_admin(app, seeded_db)
     fid = _get_faculty_id_by_code(seeded_db, "SYN-FAC-006")
 
     res = client.get(f"/api/skill-gaps/{fid}")

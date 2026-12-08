@@ -1,13 +1,47 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
-async function parseApiResponse(response) {
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+let inMemoryCsrfToken = '';
+let unauthorizedHandler = null;
+
+function readCookie(name) {
+  if (typeof document === 'undefined' || !document.cookie) return '';
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = document.cookie.match(new RegExp(`(?:^|; )${escaped}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+export function getCsrfToken() {
+  return inMemoryCsrfToken || readCookie('skillgap_csrf_token');
+}
+
+export function setCsrfToken(token) {
+  inMemoryCsrfToken = token || '';
+}
+
+export function clearCsrfToken() {
+  inMemoryCsrfToken = '';
+}
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+async function parseApiResponse(response, { suppressUnauthorizedCallback = false } = {}) {
   let data = null;
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     data = await response.json();
   }
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      !suppressUnauthorizedCallback &&
+      unauthorizedHandler
+    ) {
+      unauthorizedHandler();
+    }
     const message =
       (data && (data.message || data.error)) ||
       `Request failed with HTTP ${response.status}`;
@@ -20,12 +54,25 @@ async function parseApiResponse(response) {
 }
 
 async function apiRequest(path, options = {}) {
+  const { suppressUnauthorizedCallback = false, ...fetchOptions } = options;
+  const method = String(fetchOptions.method || 'GET').toUpperCase();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(fetchOptions.headers || {}),
+  };
+
+  if (STATE_CHANGING_METHODS.has(method)) {
+    const csrf = getCsrfToken();
+    if (csrf && !headers['X-CSRF-Token']) {
+      headers['X-CSRF-Token'] = csrf;
+    }
+  }
+
   const config = {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-    ...options,
+    ...fetchOptions,
+    method,
+    headers,
+    credentials: 'include',
   };
 
   let response;
@@ -33,30 +80,116 @@ async function apiRequest(path, options = {}) {
     response = await fetch(`${API_BASE_URL}${path}`, config);
   } catch {
     throw new Error(
-      `Unable to connect to backend API at ${API_BASE_URL}. Ensure the Flask server is running.`
+      `Unable to connect to backend API${API_BASE_URL ? ` at ${API_BASE_URL}` : ''}. Ensure the FastAPI server is running.`
     );
   }
 
-  return parseApiResponse(response);
+  return parseApiResponse(response, { suppressUnauthorizedCallback });
 }
 
 async function apiUpload(path, formData) {
+  const headers = {};
+  const csrf = getCsrfToken();
+  if (csrf) {
+    headers['X-CSRF-Token'] = csrf;
+  }
+
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: 'POST',
+      headers,
       body: formData,
+      credentials: 'include',
     });
   } catch {
     throw new Error(
-      `Unable to connect to backend API at ${API_BASE_URL}. Ensure the Flask server is running.`
+      `Unable to connect to backend API${API_BASE_URL ? ` at ${API_BASE_URL}` : ''}. Ensure the FastAPI server is running.`
     );
   }
   return parseApiResponse(response);
 }
 
+export async function downloadCsvFile(pathOrUrl, fallbackFilename = 'export.csv') {
+  const targetUrl = /^https?:\/\//i.test(pathOrUrl)
+    ? pathOrUrl
+    : `${API_BASE_URL}${pathOrUrl}`;
+  let response;
+  try {
+    response = await fetch(targetUrl, {
+      method: 'GET',
+      credentials: 'include',
+    });
+  } catch {
+    throw new Error(
+      `Unable to download file from backend API${API_BASE_URL ? ` at ${API_BASE_URL}` : ''}.`
+    );
+  }
+
+  if (!response.ok) {
+    await parseApiResponse(response);
+    return;
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = (match && match[1]) || fallbackFilename;
+
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+
 export function fetchHealthStatus() {
-  return apiRequest('/api/health');
+  return apiRequest('/api/health', { suppressUnauthorizedCallback: true });
+}
+
+export async function loginAccount({ email, password }) {
+  const res = await apiRequest('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+    suppressUnauthorizedCallback: true,
+  });
+  if (res?.csrf_token) setCsrfToken(res.csrf_token);
+  return res;
+}
+
+export async function registerAccount({ name, email, password }) {
+  const res = await apiRequest('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+    suppressUnauthorizedCallback: true,
+  });
+  if (res?.csrf_token) setCsrfToken(res.csrf_token);
+  return res;
+}
+
+export async function fetchCurrentSession() {
+  const res = await apiRequest('/api/auth/me', {
+    suppressUnauthorizedCallback: true,
+  });
+  if (res?.csrf_token) setCsrfToken(res.csrf_token);
+  return res;
+}
+
+export async function logoutAccount() {
+  try {
+    return await apiRequest('/api/auth/logout', {
+      method: 'POST',
+      suppressUnauthorizedCallback: true,
+    });
+  } finally {
+    clearCsrfToken();
+  }
 }
 
 export function fetchDashboard() {

@@ -39,6 +39,23 @@ class Config:
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
     GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 
+    # Authentication & Cookie/CSRF configuration (never hardcode JWT_SECRET_KEY)
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip()
+    JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256").strip() or "HS256"
+    JWT_EXPIRES_MINUTES = int(os.getenv("JWT_EXPIRES_MINUTES", "60"))
+    AUTH_COOKIE_NAME = os.getenv("AUTH_COOKIE_NAME", "skillgap_access_token").strip()
+    CSRF_COOKIE_NAME = os.getenv("CSRF_COOKIE_NAME", "skillgap_csrf_token").strip()
+    AUTH_COOKIE_SAMESITE = (
+        os.getenv("AUTH_COOKIE_SAMESITE", "lax").strip().lower() or "lax"
+    )
+    AUTH_COOKIE_SECURE = (
+        os.getenv(
+            "AUTH_COOKIE_SECURE",
+            "true" if os.getenv("FLASK_ENV", "development").lower() == "production" else "false",
+        ).lower()
+        == "true"
+    )
+
     raw_origins = os.getenv(
         "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
     )

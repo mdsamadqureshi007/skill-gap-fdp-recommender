@@ -1,14 +1,16 @@
+import { useState } from 'react';
+
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'import', label: 'Import Dataset' },
-  { id: 'documents', label: 'Upload Resume / Docs' },
-  { id: 'faculty', label: 'Faculty' },
-  { id: 'fdps', label: 'FDP Catalogue' },
-  { id: 'external-queue', label: 'External FDP Queue' },
-  { id: 'attendance', label: 'Attendance' },
-  { id: 'skill-gaps', label: 'Skill Gap Analysis' },
-  { id: 'recommendations', label: 'AI Recommendations' },
-  { id: 'about', label: 'About' },
+  { id: 'dashboard', label: 'Dashboard', facultyLabel: 'My Dashboard', adminOnly: false },
+  { id: 'import', label: 'Import Dataset', adminOnly: true },
+  { id: 'documents', label: 'Upload Resume / Docs', facultyLabel: 'Upload Resume / LinkedIn', adminOnly: false },
+  { id: 'faculty', label: 'Faculty', facultyLabel: 'My Profile', adminOnly: false },
+  { id: 'fdps', label: 'FDP Catalogue', adminOnly: false },
+  { id: 'external-queue', label: 'External FDP Queue', adminOnly: true },
+  { id: 'attendance', label: 'Attendance', facultyLabel: 'My Attendance', adminOnly: false },
+  { id: 'skill-gaps', label: 'Skill Gap Analysis', facultyLabel: 'My Skill Gaps', adminOnly: false },
+  { id: 'recommendations', label: 'AI Recommendations', facultyLabel: 'My Recommendations', adminOnly: false },
+  { id: 'about', label: 'About', adminOnly: false },
 ];
 
 export function Layout({
@@ -17,8 +19,24 @@ export function Layout({
   apiHealthy,
   groqConfigured,
   datasetStatus,
+  user,
+  onLogout,
   children,
 }) {
+  const [loggingOut, setLoggingOut] = useState(false);
+  const isAdmin = user?.role === 'admin';
+  const visibleNavItems = NAV_ITEMS.filter((item) => isAdmin || !item.adminOnly);
+
+  const handleLogoutClick = async () => {
+    if (!onLogout || loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
   const renderDatasetBadge = () => {
     if (!datasetStatus) return null;
     if (datasetStatus.is_empty) {
@@ -95,6 +113,31 @@ export function Layout({
                   : 'Groq Key Not Set · Fallback'}
               </span>
             )}
+
+            {user && (
+              <div className="ml-1 flex items-center gap-2 border-l border-slate-200 pl-3">
+                <div className="text-right leading-tight">
+                  <div className="font-semibold text-slate-800">{user.name}</div>
+                  <span
+                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                      isAdmin
+                        ? 'bg-indigo-100 text-indigo-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {user.role}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={handleLogoutClick}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                >
+                  {loggingOut ? 'Signing Out...' : 'Logout'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -103,8 +146,10 @@ export function Layout({
           className="border-t border-slate-100 bg-slate-50/70"
         >
           <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 py-2 sm:px-6">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active = activePage === item.id;
+              const label =
+                !isAdmin && item.facultyLabel ? item.facultyLabel : item.label;
               return (
                 <button
                   key={item.id}
@@ -116,7 +161,7 @@ export function Layout({
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
-                  {item.label}
+                  {label}
                 </button>
               );
             })}

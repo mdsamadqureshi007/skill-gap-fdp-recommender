@@ -203,7 +203,9 @@ def test_embeddings_and_recommendations_api_endpoints(rag_env):
             "GROQ_API_KEY": "",
         }
     )
-    client = app.test_client()
+    from tests.auth_test_helpers import login_as_admin
+
+    client = login_as_admin(app, db_file)
 
     reindex_res = client.post("/api/embeddings/reindex", json={"force": False})
     assert reindex_res.status_code == 200

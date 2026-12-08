@@ -6,6 +6,7 @@ import {
   ErrorBanner,
   LoadingState,
 } from '../components/StatusBanner';
+import { useAuth } from '../context/AuthContext';
 import {
   createFaculty,
   deleteFaculty,
@@ -20,6 +21,7 @@ export function FacultyPage({
   onNavigate,
   onDatasetChanged,
 }) {
+  const { user, isAdmin } = useAuth();
   const [facultyList, setFacultyList] = useState([]);
   const [allDepartments, setAllDepartments] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -128,17 +130,19 @@ export function FacultyPage({
               Upload Resume / Text
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setEditingFaculty(null);
-              setFormError('');
-              setFormOpen(true);
-            }}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          >
-            + Add Faculty
-          </button>
+          {(isAdmin || !user?.faculty_id) && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingFaculty(null);
+                setFormError('');
+                setFormOpen(true);
+              }}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              {isAdmin ? '+ Add Faculty' : '+ Create My Profile'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -294,13 +298,15 @@ export function FacultyPage({
                   >
                     Edit
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(fac)}
-                    className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                  >
-                    Delete
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(fac)}
+                      className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
               </div>
             </article>

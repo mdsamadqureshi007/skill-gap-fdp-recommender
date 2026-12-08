@@ -1,7 +1,7 @@
 """FastAPI REST routes for FDP catalogue management."""
 
 import logging
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from app.fastapi_routes._helpers import (
@@ -10,6 +10,7 @@ from app.fastapi_routes._helpers import (
     sync_vector_delete_safe,
     sync_vector_upsert_safe,
 )
+from app.fastapi_routes.auth_deps import get_current_user, require_admin
 from app.models.fdp_model import (
     create_fdp,
     delete_fdp,
@@ -93,6 +94,7 @@ def get_all_fdps(
     search: str | None = None,
     category_id: str | None = None,
     include_expired: str = "true",
+    _user: dict = Depends(get_current_user),
 ):
     parsed_cat = parse_optional_int_param(category_id, "category_id")
     items = list_fdps(
@@ -104,7 +106,7 @@ def get_all_fdps(
 
 
 @router.post("", status_code=201)
-async def add_fdp(request: Request):
+async def add_fdp(request: Request, _admin: dict = Depends(require_admin)):
     payload = await read_json_object(request)
     data = _parse_fdp_payload(payload)
     created = create_fdp(data)
@@ -125,13 +127,13 @@ async def add_fdp(request: Request):
 
 
 @router.get("/{fdp_id}")
-def get_single_fdp(fdp_id: int):
+def get_single_fdp(fdp_id: int, _user: dict = Depends(get_current_user)):
     item = get_fdp_by_id(fdp_id)
     return {"fdp": item}
 
 
 @router.put("/{fdp_id}")
-async def edit_fdp(fdp_id: int, request: Request):
+async def edit_fdp(fdp_id: int, request: Request, _admin: dict = Depends(require_admin)):
     payload = await read_json_object(request)
     data = _parse_fdp_payload(payload)
     updated = update_fdp(fdp_id, data)
@@ -146,7 +148,7 @@ async def edit_fdp(fdp_id: int, request: Request):
 
 
 @router.post("/{fdp_id}/retry-sync")
-def retry_fdp_vector_sync(fdp_id: int):
+def retry_fdp_vector_sync(fdp_id: int, _admin: dict = Depends(require_admin)):
     """Retry ChromaDB vector indexing for an existing SQLite FDP without duplicating records."""
     fdp = get_fdp_by_id(fdp_id)
     from app.ai.vector_store import upsert_fdp_embedding
@@ -171,7 +173,7 @@ def retry_fdp_vector_sync(fdp_id: int):
 
 
 @router.delete("/{fdp_id}")
-def remove_fdp(fdp_id: int):
+def remove_fdp(fdp_id: int, _admin: dict = Depends(require_admin)):
     deleted = delete_fdp(fdp_id)
     vector_status = sync_vector_delete_safe(fdp_id)
     return {

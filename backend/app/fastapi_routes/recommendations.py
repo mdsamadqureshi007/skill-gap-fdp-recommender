@@ -1,15 +1,19 @@
 """FastAPI REST routes for AI-powered grounded FDP recommendations."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from app.ai.recommender import recommend_fdps_for_faculty
 from app.fastapi_routes._helpers import read_json_object
+from app.fastapi_routes.auth_deps import assert_faculty_access, get_current_user
 from app.utils.validators import ValidationError
 
 router = APIRouter(prefix="/api/recommendations", tags=["recommendations"])
 
 
 @router.get("/{faculty_id}", operation_id="get_recommendations_query")
-def get_recommendations_query(faculty_id: int, request: Request):
+def get_recommendations_query(
+    faculty_id: int, request: Request, user: dict = Depends(get_current_user)
+):
+    assert_faculty_access(user, faculty_id)
     top_k = 5
     use_llm = True
     include_expired = False
@@ -34,7 +38,10 @@ def get_recommendations_query(faculty_id: int, request: Request):
 
 
 @router.post("/{faculty_id}", operation_id="post_recommendations_query")
-async def get_recommendations_post(faculty_id: int, request: Request):
+async def get_recommendations_post(
+    faculty_id: int, request: Request, user: dict = Depends(get_current_user)
+):
+    assert_faculty_access(user, faculty_id)
     top_k = 5
     use_llm = True
     include_expired = False

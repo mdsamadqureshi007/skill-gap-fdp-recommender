@@ -93,6 +93,39 @@ def _apply_migrations(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_fdps_external_source_id ON fdps(external_source_id);"
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'faculty' CHECK (role IN ('admin', 'faculty')),
+            faculty_id INTEGER,
+            is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            last_login_at TEXT,
+            FOREIGN KEY (faculty_id) REFERENCES faculty(id) ON DELETE SET NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_revoked_tokens (
+            jti TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            revoked_at TEXT NOT NULL DEFAULT (datetime('now')),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_users_faculty_id ON users(faculty_id);")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires ON auth_revoked_tokens(expires_at);"
+    )
 
 
 def backup_database(db_path: str | None = None, reason: str = "manual") -> str | None:

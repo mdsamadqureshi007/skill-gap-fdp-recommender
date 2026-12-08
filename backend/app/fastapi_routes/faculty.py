@@ -1,9 +1,14 @@
 """FastAPI REST routes for faculty profile management."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from app.fastapi_routes._helpers import read_json_object
+from app.fastapi_routes.auth_deps import (
+    assert_faculty_access,
+    get_current_user,
+    require_admin,
+)
 from app.models.faculty_model import (
     MERGEABLE_FACULTY_SCALARS,
     apply_selective_faculty_update,
@@ -13,7 +18,9 @@ from app.models.faculty_model import (
     list_faculty,
     update_faculty,
 )
+from app.models.user_model import reconcile_faculty_link
 from app.utils.validators import (
+    ForbiddenError,
     ValidationError,
     optional_email,
     optional_linkedin_url,
@@ -72,16 +79,38 @@ def _parse_faculty_payload(payload: dict) -> dict:
 
 
 @router.get("")
-def get_all_faculty(search: str | None = None, department: str | None = None):
+def get_all_faculty(
+    search: str | None = None,
+    department: str | None = None,
+    user: dict = Depends(get_current_user),
+):
+    if user.get("role") != "admin":
+        linked_id = user.get("faculty_id")
+        if linked_id is None:
+            return {"faculty": [], "count": 0}
+        item = get_faculty_by_id(linked_id)
+        return {"faculty": [item], "count": 1}
     items = list_faculty(search=search, department=department)
     return {"faculty": items, "count": len(items)}
 
 
 @router.post("", status_code=201)
-async def add_faculty(request: Request):
+async def add_faculty(request: Request, user: dict = Depends(get_current_user)):
     payload = await read_json_object(request)
     data = _parse_faculty_payload(payload)
+    if user.get("role") != "admin":
+        if user.get("faculty_id") is not None:
+            raise ForbiddenError(
+                "You already have a linked faculty profile. Administrators must create additional faculty records."
+            )
+        if data.get("email") and data["email"].lower() != user["email"].lower():
+            raise ForbiddenError(
+                "Faculty self-profile email must match your registered login email."
+            )
+        data["email"] = user["email"]
     created = create_faculty(data)
+    if user.get("role") != "admin":
+        reconcile_faculty_link(user)
     return JSONResponse(
         content={"faculty": created, "message": "Faculty profile created."},
         status_code=201,
@@ -89,13 +118,17 @@ async def add_faculty(request: Request):
 
 
 @router.get("/{faculty_id}")
-def get_single_faculty(faculty_id: int):
+def get_single_faculty(faculty_id: int, user: dict = Depends(get_current_user)):
+    assert_faculty_access(user, faculty_id)
     item = get_faculty_by_id(faculty_id)
     return {"faculty": item}
 
 
 @router.put("/{faculty_id}")
-async def edit_faculty(faculty_id: int, request: Request):
+async def edit_faculty(
+    faculty_id: int, request: Request, user: dict = Depends(get_current_user)
+):
+    assert_faculty_access(user, faculty_id)
     payload = await read_json_object(request)
     data = _parse_faculty_payload(payload)
     updated = update_faculty(faculty_id, data)
@@ -103,13 +136,16 @@ async def edit_faculty(faculty_id: int, request: Request):
 
 
 @router.delete("/{faculty_id}")
-def remove_faculty(faculty_id: int):
+def remove_faculty(faculty_id: int, _admin: dict = Depends(require_admin)):
     deleted = delete_faculty(faculty_id)
     return {"deleted": deleted, "message": "Faculty profile deleted."}
 
 
 @router.post("/{faculty_id}/confirm-merge")
-async def confirm_faculty_profile_merge(faculty_id: int, request: Request):
+async def confirm_faculty_profile_merge(
+    faculty_id: int, request: Request, user: dict = Depends(get_current_user)
+):
+    assert_faculty_access(user, faculty_id)
     """Apply ONLY user-selected fields from an edited extraction preview after explicit confirmation."""
     payload = await read_json_object(request)
     if payload.get("confirmed") is not True:

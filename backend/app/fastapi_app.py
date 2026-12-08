@@ -21,6 +21,10 @@ from app.metrics import (
     set_app_info,
 )
 from app.runtime_config import use_runtime_config
+from app.services.auth_service import (
+    bootstrap_admin_from_env,
+    validate_jwt_configuration,
+)
 from app.utils.validators import ApiError
 
 
@@ -246,7 +250,9 @@ def create_fastapi_app(config_override: dict[str, Any] | None = None) -> FastAPI
         )
 
     runtime_cfg = _load_default_config(config_override)
+    validate_jwt_configuration(runtime_cfg)
     init_db(runtime_cfg["DATABASE_PATH"])
+    bootstrap_admin_from_env(runtime_cfg["DATABASE_PATH"])
 
     app = FastAPI(
         title=runtime_cfg.get("APP_NAME", Config.APP_NAME),

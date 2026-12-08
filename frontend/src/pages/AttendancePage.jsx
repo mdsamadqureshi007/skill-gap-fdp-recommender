@@ -5,6 +5,7 @@ import {
   ErrorBanner,
   LoadingState,
 } from '../components/StatusBanner';
+import { useAuth } from '../context/AuthContext';
 import {
   createAttendance,
   deleteAttendance,
@@ -14,6 +15,7 @@ import {
 } from '../services/api';
 
 export function AttendancePage({ onDatasetChanged }) {
+  const { isAdmin } = useAuth();
   const [records, setRecords] = useState([]);
   const [facultyList, setFacultyList] = useState([]);
   const [fdps, setFdps] = useState([]);
@@ -298,7 +300,7 @@ export function AttendancePage({ onDatasetChanged }) {
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Date</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                {isAdmin && <th className="px-4 py-3 text-right">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -331,15 +333,17 @@ export function AttendancePage({ onDatasetChanged }) {
                       {rec.completion_status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(rec)}
-                      className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                    >
-                      Remove
-                    </button>
-                  </td>
+                  {isAdmin && (
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(rec)}
+                        className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

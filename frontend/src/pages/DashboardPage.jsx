@@ -8,6 +8,7 @@ import {
   ErrorBanner,
   LoadingState,
 } from '../components/StatusBanner';
+import { useAuth } from '../context/AuthContext';
 import { fetchDashboard, loadDemoDataset } from '../services/api';
 
 function KpiCard({ label, value, subtext, accent = 'indigo' }) {
@@ -35,6 +36,7 @@ export function DashboardPage({
   onNavigate,
   onDatasetChanged,
 }) {
+  const { user, isAdmin } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -100,36 +102,45 @@ export function DashboardPage({
             Choose any input workflow below to build your own real SQLite &amp; ChromaDB dataset, or explicitly load the synthetic sample dataset for demonstration.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => onNavigate && onNavigate('import')}
-              className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700"
-            >
-              Import CSV / Excel Dataset
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate && onNavigate('import')}
+                className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700"
+              >
+                Import CSV / Excel Dataset
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate && onNavigate('documents')}
               className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
             >
-              Upload Resume / FDP Document
+              {isAdmin ? 'Upload Resume / FDP Document' : 'Upload Resume / LinkedIn'}
             </button>
             <button
               type="button"
               onClick={() => onNavigate && onNavigate('faculty')}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Add Faculty Manually
+              {isAdmin ? 'Add Faculty Manually' : 'Create My Faculty Profile'}
             </button>
-            <button
-              type="button"
-              disabled={loadingDemo}
-              onClick={handleLoadDemo}
-              className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-            >
-              {loadingDemo ? 'Loading Demo...' : 'Load Sample Demo Data'}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={loadingDemo}
+                onClick={handleLoadDemo}
+                className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                {loadingDemo ? 'Loading Demo...' : 'Load Sample Demo Data'}
+              </button>
+            )}
           </div>
+          {!isAdmin && !user?.faculty_id && (
+            <p className="text-xs text-slate-500">
+              Your account is signed in as a Faculty member and not yet linked to a faculty profile. Use your matching email ({user?.email}) when creating your profile.
+            </p>
+          )}
         </div>
       </div>
     );

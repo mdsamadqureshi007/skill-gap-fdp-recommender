@@ -32,6 +32,16 @@ class ConflictError(ApiError):
     error_label = "Conflict"
 
 
+class UnauthorizedError(ApiError):
+    status_code = 401
+    error_label = "Unauthorized"
+
+
+class ForbiddenError(ApiError):
+    status_code = 403
+    error_label = "Forbidden"
+
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _LINKEDIN_PROFILE_URL_RE = re.compile(
     r"^(?:https?://)?(?:[a-z0-9-]+\.)?linkedin\.com/in/([A-Za-z0-9][A-Za-z0-9._%-]{1,98})/?(?:\?.*)?$",
