@@ -351,7 +351,7 @@ def test_csv_excel_import_duplicates_export_and_real_recommendations(empty_app):
     )
     assert fdp_imp.status_code == 201
     assert fdp_imp.get_json()["imported_count"] == 2
-    assert get_vector_store_status(persist_dir=chroma_dir)["vector_count"] == 2
+    assert get_vector_store_status(db_path=db_file, persist_dir=chroma_dir)["vector_count"] == 2
 
     # 4. Import Real Attendance CSV (Dr. Real Faculty One attended REAL-FDP-02)
     att_csv = (
@@ -406,7 +406,7 @@ def test_csv_excel_import_duplicates_export_and_real_recommendations(empty_app):
     assert clr_data["backup_path"] is not None
     assert clr_data["remaining_real_faculty"] == 1
     assert clr_data["remaining_real_fdps"] == 2
-    assert get_vector_store_status(persist_dir=chroma_dir)["vector_count"] == 2
+    assert get_vector_store_status(db_path=db_file, persist_dir=chroma_dir)["vector_count"] == 2
 
 
 def test_fdp_csv_import_aliases_optional_fields_and_exact_errors(empty_app):
@@ -450,7 +450,7 @@ def test_fdp_csv_import_aliases_optional_fields_and_exact_errors(empty_app):
     imp_data = imp.get_json()
     assert imp_data["imported_count"] == 4
     assert imp_data["failed_count"] == 0
-    assert get_vector_store_status(persist_dir=chroma_dir)["vector_count"] == 4
+    assert get_vector_store_status(db_path=db_file, persist_dir=chroma_dir) ["vector_count"] == 4
 
     fdps = client.get("/api/fdps").get_json()["fdps"]
     fdp_01 = next(f for f in fdps if f["fdp_code"] == "FDP-ALIAS-01")

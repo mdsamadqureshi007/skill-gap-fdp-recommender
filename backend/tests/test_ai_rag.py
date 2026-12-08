@@ -112,7 +112,7 @@ def test_chromadb_persistence_no_duplicates_and_reindex_on_update(rag_env):
 
     # Delete removes vector cleanly
     delete_fdp_embedding(1, persist_dir=chroma_dir)
-    assert get_vector_store_status(persist_dir=chroma_dir)["vector_count"] == 23
+    assert get_vector_store_status(db_path=db_file, persist_dir=chroma_dir)["vector_count"] == 23
 
     # Query returns semantic results
     hits = query_similar_fdps(
