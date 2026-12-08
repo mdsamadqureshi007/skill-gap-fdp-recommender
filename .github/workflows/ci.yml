@@ -28,6 +28,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Initialize database schema and taxonomy
+        run: python -c "from app.database.db import init_db; init_db()"
+
       - name: Generate Stage 2 taxonomy pilot artifact
         run: python -m app.mlops.run_stage2 --no-mlflow
 
