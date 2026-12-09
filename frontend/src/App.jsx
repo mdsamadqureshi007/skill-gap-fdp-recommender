@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { Layout } from './components/Layout';
 import { useAuth } from './context/AuthContext';
 import { AboutPage } from './pages/AboutPage';
@@ -93,13 +94,18 @@ function App() {
   }
 
   if (!isAuthenticated) {
-    return authView === 'register' ? (
-      <RegisterPage onSwitchToLogin={() => setAuthView('login')} />
-    ) : (
-      <LoginPage
-        apiHealthy={apiHealthy}
-        onSwitchToRegister={() => setAuthView('register')}
-      />
+    return (
+      <>
+        {authView === 'register' ? (
+          <RegisterPage onSwitchToLogin={() => setAuthView('login')} />
+        ) : (
+          <LoginPage
+            apiHealthy={apiHealthy}
+            onSwitchToRegister={() => setAuthView('register')}
+          />
+        )}
+        <Analytics />
+      </>
     );
   }
 
@@ -107,77 +113,80 @@ function App() {
     !isAdmin && ADMIN_ONLY_PAGES.has(activePage) ? 'dashboard' : activePage;
 
   return (
-    <Layout
-      activePage={resolvedPage}
-      onNavigate={handleNavigate}
-      apiHealthy={apiHealthy}
-      groqConfigured={groqConfigured}
-      datasetStatus={datasetStatus}
-      user={user}
-      onLogout={handleLogout}
-    >
-      {resolvedPage === 'dashboard' && (
-        <DashboardPage
-          onInspectFaculty={handleInspectFaculty}
-          onNavigate={handleNavigate}
-          onDatasetChanged={refreshDatasetStatus}
-        />
-      )}
-      {resolvedPage === 'import' && isAdmin && (
-        <ImportDatasetPage onDatasetChanged={refreshDatasetStatus} />
-      )}
-      {resolvedPage === 'documents' && (
-        <DocumentUploadPage
-          onSaved={async () => {
-            await refreshSession();
-            refreshDatasetStatus();
-          }}
-        />
-      )}
-      {resolvedPage === 'faculty' && (
-        <FacultyPage
-          onInspectFaculty={handleInspectFaculty}
-          onNavigate={handleNavigate}
-          onDatasetChanged={async () => {
-            await refreshSession();
-            refreshDatasetStatus();
-          }}
-        />
-      )}
-      {resolvedPage === 'fdps' && (
-        <FdpCataloguePage
-          onNavigate={handleNavigate}
-          onDatasetChanged={refreshDatasetStatus}
-        />
-      )}
-      {resolvedPage === 'external-queue' && isAdmin && (
-        <ExternalFdpQueuePage onDatasetChanged={refreshDatasetStatus} />
-      )}
-      {resolvedPage === 'attendance' && (
-        <AttendancePage
-          onDatasetChanged={refreshDatasetStatus}
-          onNavigate={handleNavigate}
-        />
-      )}
-      {resolvedPage === 'skill-gaps' && (
-        <SkillGapPage
-          selectedFacultyId={selectedFacultyId}
-          onSelectFacultyId={setSelectedFacultyId}
-          onGoToRecommendations={(fid) =>
-            handleInspectFaculty(fid, 'recommendations')
-          }
-          onNavigate={handleNavigate}
-        />
-      )}
-      {resolvedPage === 'recommendations' && (
-        <RecommendationsPage
-          selectedFacultyId={selectedFacultyId}
-          onSelectFacultyId={setSelectedFacultyId}
-          onNavigate={handleNavigate}
-        />
-      )}
-      {resolvedPage === 'about' && <AboutPage />}
-    </Layout>
+    <>
+      <Layout
+        activePage={resolvedPage}
+        onNavigate={handleNavigate}
+        apiHealthy={apiHealthy}
+        groqConfigured={groqConfigured}
+        datasetStatus={datasetStatus}
+        user={user}
+        onLogout={handleLogout}
+      >
+        {resolvedPage === 'dashboard' && (
+          <DashboardPage
+            onInspectFaculty={handleInspectFaculty}
+            onNavigate={handleNavigate}
+            onDatasetChanged={refreshDatasetStatus}
+          />
+        )}
+        {resolvedPage === 'import' && isAdmin && (
+          <ImportDatasetPage onDatasetChanged={refreshDatasetStatus} />
+        )}
+        {resolvedPage === 'documents' && (
+          <DocumentUploadPage
+            onSaved={async () => {
+              await refreshSession();
+              refreshDatasetStatus();
+            }}
+          />
+        )}
+        {resolvedPage === 'faculty' && (
+          <FacultyPage
+            onInspectFaculty={handleInspectFaculty}
+            onNavigate={handleNavigate}
+            onDatasetChanged={async () => {
+              await refreshSession();
+              refreshDatasetStatus();
+            }}
+          />
+        )}
+        {resolvedPage === 'fdps' && (
+          <FdpCataloguePage
+            onNavigate={handleNavigate}
+            onDatasetChanged={refreshDatasetStatus}
+          />
+        )}
+        {resolvedPage === 'external-queue' && isAdmin && (
+          <ExternalFdpQueuePage onDatasetChanged={refreshDatasetStatus} />
+        )}
+        {resolvedPage === 'attendance' && (
+          <AttendancePage
+            onDatasetChanged={refreshDatasetStatus}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {resolvedPage === 'skill-gaps' && (
+          <SkillGapPage
+            selectedFacultyId={selectedFacultyId}
+            onSelectFacultyId={setSelectedFacultyId}
+            onGoToRecommendations={(fid) =>
+              handleInspectFaculty(fid, 'recommendations')
+            }
+            onNavigate={handleNavigate}
+          />
+        )}
+        {resolvedPage === 'recommendations' && (
+          <RecommendationsPage
+            selectedFacultyId={selectedFacultyId}
+            onSelectFacultyId={setSelectedFacultyId}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {resolvedPage === 'about' && <AboutPage />}
+      </Layout>
+      <Analytics />
+    </>
   );
 }
 
