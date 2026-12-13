@@ -36,6 +36,12 @@ class Config:
     EMBEDDING_MODEL_NAME = os.getenv(
         "EMBEDDING_MODEL_NAME", "sentence-transformers/all-MiniLM-L6-v2"
     )
+    EMBEDDING_BACKEND = (
+        os.getenv("EMBEDDING_BACKEND", "auto").strip().lower() or "auto"
+    )
+    EMBEDDING_BATCH_SIZE = max(
+        1, min(32, int(os.getenv("EMBEDDING_BATCH_SIZE", "4")))
+    )
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
     GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 

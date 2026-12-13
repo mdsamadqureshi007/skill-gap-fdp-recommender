@@ -222,3 +222,103 @@ def test_embeddings_and_recommendations_api_endpoints(rag_env):
     data = rec_res.get_json()
     assert len(data["recommendations"]) == 3
     assert data["explanation_mode"] == "deterministic_fallback"
+
+
+def test_onnx_and_sentence_transformer_parity_and_concurrent_init():
+    """Verify ONNX backend matches SentenceTransformer 384-d vectors and initializes once under concurrency."""
+    import math
+    import threading
+    from app.ai.embeddings import HuggingFaceEmbedder
+
+    sample_texts = [
+        "Generative AI, Retrieval-Augmented Generation and Large Language Models",
+        "Cloud-native microservices with Docker and Kubernetes orchestration",
+        "Zero-trust network security and cryptography",
+        "Embedded IoT sensor firmware and TinyML",
+        "Outcome-based education and engineering pedagogy",
+    ]
+
+    onnx_emb = HuggingFaceEmbedder(backend="onnx", batch_size=2)
+    st_emb = HuggingFaceEmbedder(backend="sentence_transformers", batch_size=2)
+
+    onnx_vecs = onnx_emb.embed_texts(sample_texts)
+    st_vecs = st_emb.embed_texts(sample_texts)
+
+    assert onnx_emb.active_backend == "onnx"
+    assert st_emb.active_backend == "sentence_transformers"
+    assert len(onnx_vecs) == len(st_vecs) == 5
+    for v_onnx, v_st in zip(onnx_vecs, st_vecs):
+        assert len(v_onnx) == 384
+        assert math.sqrt(sum(x * x for x in v_onnx)) == pytest.approx(1.0, abs=1e-4)
+        max_diff = max(abs(a - b) for a, b in zip(v_onnx, v_st))
+        cos_sim = float(np.dot(v_onnx, v_st))
+        assert max_diff < 1e-4
+        assert cos_sim > 0.9999
+
+    # Concurrent lazy initialization on a fresh embedder must execute loader exactly once
+    conc_emb = HuggingFaceEmbedder(backend="onnx", batch_size=4)
+    load_calls = 0
+    orig_loader = conc_emb._load_onnx_artifacts
+
+    def _counting_loader():
+        nonlocal load_calls
+        load_calls += 1
+        return orig_loader()
+
+    conc_emb._load_onnx_artifacts = _counting_loader
+    barrier = threading.Barrier(4)
+    out: list[list[float]] = []
+
+    def _worker():
+        barrier.wait()
+        out.append(conc_emb.embed_query("Distributed consensus and edge computing"))
+
+    threads = [threading.Thread(target=_worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert load_calls == 1
+    assert len(out) == 4
+    assert all(len(v) == 384 for v in out)
+
+
+def test_vector_store_client_reuse_micro_batching_and_partial_resume(rag_env):
+    """Verify PersistentClient reuse, micro-batched reindex, and safe resume after partial sync."""
+    from app.ai.embeddings import HuggingFaceEmbedder
+    from app.ai.vector_store import _get_client, clear_vector_client_cache
+
+    db_file, chroma_dir = rag_env
+    clear_vector_client_cache(chroma_dir)
+    try:
+        c1 = _get_client(chroma_dir)
+        c2 = _get_client(chroma_dir)
+        assert c1 is c2
+
+        embedder = HuggingFaceEmbedder(backend="onnx", batch_size=4)
+        full = reindex_all_fdps(
+            db_path=db_file, persist_dir=chroma_dir, embedder=embedder, batch_size=4
+        )
+        assert full["total_fdps_in_db"] == 24
+        assert full["indexed_or_updated"] == 24
+        assert full["batch_size"] == 4
+        assert full["embedding_backend"] == "onnx"
+        assert full["total_vectors_in_chroma"] == 24
+
+        # Simulate interrupted run where 16 vectors were not yet written
+        for fdp_id in range(9, 25):
+            delete_fdp_embedding(fdp_id, persist_dir=chroma_dir)
+        assert (
+            get_vector_store_status(db_path=db_file, persist_dir=chroma_dir)["vector_count"]
+            == 8
+        )
+
+        resumed = reindex_all_fdps(
+            db_path=db_file, persist_dir=chroma_dir, embedder=embedder, batch_size=4
+        )
+        assert resumed["indexed_or_updated"] == 16
+        assert resumed["unchanged_skipped"] == 8
+        assert resumed["total_vectors_in_chroma"] == 24
+    finally:
+        clear_vector_client_cache(chroma_dir)

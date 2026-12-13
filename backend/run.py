@@ -1,6 +1,13 @@
 """Application entry point for Uvicorn (FastAPI default) and Flask rollback (`BACKEND_FRAMEWORK=flask`)."""
 
 import os
+
+# Prevent multi-thread BLAS/OpenMP/tokenizer memory bloat on constrained hosts (e.g. Render 512 MB).
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 from app import create_app
 from app.config import Config
 

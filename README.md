@@ -160,7 +160,8 @@ skill-gap-fdp-recommender/
 │   ├── Dockerfile               # Production container image (Python 3.12 + Uvicorn)
 │   ├── gunicorn.conf.py         # Gunicorn + UvicornWorker settings
 │   ├── Procfile                 # Process command for PaaS hosts like Render
-│   ├── requirements.txt         # Pinned Python dependencies
+│   ├── requirements-prod.txt    # Lightweight production dependencies (ONNX inference, no PyTorch/MLflow)
+│   ├── requirements.txt         # Full pinned Python dependencies (includes training/MLOps & tests)
 │   └── run.py                   # Application entry point
 ├── frontend/
 │   ├── src/
@@ -256,18 +257,21 @@ Live deployment URLs depend on each environment's Vercel/Render configuration an
 - Set `VITE_API_BASE_URL` in Vercel environment variables to your deployed Render backend URL (for example `https://<your-service>.onrender.com`), because `frontend/src/services/api.js` prefixes API requests with `VITE_API_BASE_URL`.
 
 ### Backend (Render / Linux Host)
-- Set **Root Directory** to `backend` and **Build Command** to `pip install -r requirements.txt`.
+- Set **Root Directory** to `backend` and **Build Command** to `pip install -r requirements-prod.txt` (lightweight ONNX Runtime serving dependencies; use `pip install -r requirements.txt` only if running MLOps Stage 2/3 training or `pytest` inside the same environment).
 - **Start Command:** `backend/Procfile` starts FastAPI on Render via:
   ```bash
   uvicorn run:app --host 0.0.0.0 --port ${PORT:-5000} --workers 1
   ```
-  (Alternatively, `gunicorn run:app --config gunicorn.conf.py` uses `uvicorn.workers.UvicornWorker` with `workers = 1`; `backend/Dockerfile` binds port `8080` with the same `uvicorn run:app --workers 1` pattern. Single-worker mode avoids loading multiple PyTorch embedding copies and prevents SQLite/ChromaDB lock contention.)
-- Configure required environment variables on the host:
+  (Alternatively, `gunicorn run:app --config gunicorn.conf.py` uses `uvicorn.workers.UvicornWorker` with `workers = 1`; `backend/Dockerfile` binds port `8080` with the same `uvicorn run:app --workers 1` pattern. Single-worker mode prevents duplicate model copies and SQLite/ChromaDB lock contention.)
+- Configure required & recommended memory-tuning environment variables on Render:
   - `FLASK_ENV=production`
+  - `WEB_CONCURRENCY=1`
   - `JWT_SECRET_KEY=<32+-char-random-secret>`
   - `CORS_ORIGINS=https://<your-vercel-domain>`
   - `AUTH_COOKIE_SAMESITE=none` and `AUTH_COOKIE_SECURE=true` (when frontend and backend are on different domains)
-  - `DATABASE_PATH=/var/data/skill_gap_fdp.db` and `CHROMA_PERSIST_DIR=/var/data/chroma_db` (mount a persistent disk so data survives redeploys)
+  - `EMBEDDING_BACKEND=auto` and `EMBEDDING_BATCH_SIZE=4` (uses lightweight ONNX Runtime inference for `all-MiniLM-L6-v2` in bounded batches)
+  - `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `TOKENIZERS_PARALLELISM=false`, `MALLOC_ARENA_MAX=2`
+  - `DATABASE_PATH=/var/data/skill_gap_fdp.db` and `CHROMA_PERSIST_DIR=/var/data/chroma_db` (mount a persistent disk if you want data to survive container restarts)
   - Optional: `GROQ_API_KEY`, `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_NAME`, `ADMIN_BOOTSTRAP_PASSWORD`
 
 ### Docker & Additional Included Configs
@@ -290,7 +294,7 @@ Live deployment URLs depend on each environment's Vercel/Render configuration an
   cd backend
   .\.venv\Scripts\python.exe -m pytest -v
   ```
-  Verified **52 passed, 0 failed, 0 skipped** across 13 test modules covering authentication, RBAC, faculty isolation, SQLite transactions, document extraction, dataset imports, external FDP staging/SSRF guards, ChromaDB/RAG retrieval, skill-gap rules, FastAPI parity + Flask rollback, Stage 2 MLOps, and MLflow tracking.
+  Verified **55 passed, 0 failed, 0 skipped** across 13 test modules covering authentication, RBAC, faculty isolation, SQLite transactions, document extraction, dataset imports, external FDP staging/SSRF guards, ChromaDB/RAG retrieval, ONNX/SentenceTransformer parity & concurrency, skill-gap rules, FastAPI parity + Flask rollback, Stage 2 MLOps, and MLflow tracking.
 
 - **Frontend Production Build (`frontend/` — Verified):**
   ```powershell

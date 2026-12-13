@@ -570,3 +570,104 @@ def test_real_world_dates_duration_days_semicolon_csv_and_nlp_inference(empty_ap
     assert att_imp["imported_count"] == 2
     assert att_imp["failed_count"] == 1
     assert "not-a-date" in att_imp["errors"][0]["reason"]
+
+
+def test_demo_dataset_idempotent_reload_concurrent_lock_and_clear_preserves_real_data(
+    empty_app,
+):
+    """Verify idempotent demo loading, concurrent load lock (409), Skill Gap/RAG compatibility, and safe clear."""
+    import threading
+    from app.services import dataset_service as ds_mod
+    from tests.auth_test_helpers import login_as_admin
+
+    app, db_file, chroma_dir = empty_app
+    client = login_as_admin(app, db_file)
+
+    cats = client.get("/api/categories").get_json()["categories"]
+    genai_id = next(c["id"] for c in cats if c["slug"] == "genai-llm")
+
+    # Seed one real faculty profile & one real FDP before loading synthetic demo data
+    real_fac_res = client.post(
+        "/api/faculty",
+        json={
+            "faculty_code": "REAL-FAC-01",
+            "name": "Dr. Real Existing",
+            "email": "real.existing@college.edu",
+            "department": "CSE",
+            "designation": "Professor",
+            "subjects": ["Natural Language Processing"],
+            "research_interests": ["Retrieval-Augmented Generation"],
+        },
+    )
+    assert real_fac_res.status_code == 201
+    real_fac_id = real_fac_res.get_json()["faculty"]["id"]
+
+    real_fdp_res = client.post(
+        "/api/fdps",
+        json={
+            "fdp_code": "REAL-FDP-01",
+            "title": "Institutional GenAI Curriculum Design",
+            "description": "Real institutional FDP for faculty.",
+            "primary_category_id": genai_id,
+            "secondary_category_ids": [],
+            "organizer": "CSE Department",
+            "start_date": "2027-07-01",
+            "end_date": "2027-07-05",
+            "duration_hours": 30,
+            "mode": "Online",
+            "topics": "LLMs, RAG, Curriculum",
+        },
+    )
+    assert real_fdp_res.status_code == 201
+
+    # 1. Load synthetic demo dataset
+    load1 = client.post("/api/datasets/demo/load")
+    assert load1.status_code == 201
+    body1 = load1.get_json()
+    assert body1["counts"]["faculty"] == 13  # 1 real + 12 synthetic
+    assert body1["counts"]["fdps"] == 25  # 1 real + 24 synthetic
+    assert body1["vector_sync"]["status"] == "synced"
+    assert body1["vector_sync"]["total_vectors_in_chroma"] == 25
+
+    # 2. Sequential repeat load is strictly idempotent with 0 new vector writes
+    load2 = client.post("/api/datasets/demo/load")
+    assert load2.status_code == 201
+    body2 = load2.get_json()
+    assert body2["counts"]["faculty"] == 13
+    assert body2["counts"]["fdps"] == 25
+    assert body2["vector_sync"]["indexed_or_updated"] == 0
+    assert body2["vector_sync"]["unchanged_skipped"] == 25
+    assert body2["vector_sync"]["total_vectors_in_chroma"] == 25
+
+    # 3. Simultaneous second demo-load request rejects cleanly with 409 instead of double-loading
+    assert ds_mod._DEMO_OP_LOCK.acquire(blocking=False) is True
+    try:
+        busy_res = client.post("/api/datasets/demo/load")
+        assert busy_res.status_code == 409
+    finally:
+        ds_mod._DEMO_OP_LOCK.release()
+
+    # 4. Dashboard, Skill Gap Analysis & Recommendations work cleanly after demo load
+    dash = client.get("/api/dashboard").get_json()
+    assert dash["totals"]["demo_mode_active"] is True
+    assert dash["totals"]["real_faculty"] == 1
+    assert dash["totals"]["synthetic_faculty"] == 12
+
+    gap_res = client.get(f"/api/skill-gaps/{real_fac_id}")
+    assert gap_res.status_code == 200
+    assert len(gap_res.get_json()["potential_coverage_gaps"]) >= 1
+
+    rec_res = client.get(f"/api/recommendations/{real_fac_id}?top_k=3")
+    assert rec_res.status_code == 200
+    assert len(rec_res.get_json()["recommendations"]) == 3
+
+    # 5. Clear removes ONLY synthetic records while preserving real faculty/FDPs & vector
+    clear_res = client.post("/api/datasets/demo/clear")
+    assert clear_res.status_code == 200
+    clear_body = clear_res.get_json()
+    assert clear_body["removed_synthetic_faculty"] == 12
+    assert clear_body["removed_synthetic_fdps"] == 24
+    assert clear_body["remaining_real_faculty"] == 1
+    assert clear_body["remaining_real_fdps"] == 1
+    assert clear_body["vector_sync"]["total_vectors_in_chroma"] == 1
+    assert get_vector_store_status(db_path=db_file, persist_dir=chroma_dir)["vector_count"] == 1

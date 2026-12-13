@@ -148,7 +148,13 @@ def download_template(dataset_type: str):
 def load_demo():
     sync_vectors = not bool(current_app.config.get("DISABLE_VECTOR_AUTO_SYNC"))
     res = load_demo_sample_dataset(sync_vectors=sync_vectors)
-    return jsonify({"message": "Synthetic demonstration dataset loaded.", **res}), 201
+    vec_status = (res.get("vector_sync") or {}).get("status")
+    msg = (
+        "Synthetic demo records saved, but ChromaDB vector indexing was deferred. Retry Load Demo or Reindex to finish indexing."
+        if vec_status == "deferred"
+        else "Synthetic demonstration dataset loaded and indexed cleanly."
+    )
+    return jsonify({"message": msg, **res}), 201
 
 
 @datasets_bp.post("/demo/clear")

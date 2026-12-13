@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 import re
 import tempfile
+import threading
 from typing import Any
 
 from openpyxl import load_workbook
@@ -37,6 +38,7 @@ ALLOWED_DATASET_EXTENSIONS = {".csv", ".xlsx"}
 ALLOWED_EXPORT_MODES = {"spreadsheet_safe", "raw_roundtrip"}
 _FORMULA_TRIGGER_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _PLAIN_NEGATIVE_NUMBER_RE = re.compile(r"^-\d+(?:\.\d+)?$")
+_DEMO_OP_LOCK = threading.Lock()
 
 
 def _sanitize_csv_cell(value: Any, export_mode: str = "spreadsheet_safe") -> Any:
@@ -959,32 +961,47 @@ def load_demo_sample_dataset(
     persist_dir: str | None = None,
     sync_vectors: bool = True,
 ) -> dict[str, Any]:
-    """Explicitly load synthetic demo records and log in import_history."""
-    counts = seed_database(db_path=db_path, reset=False)
-    _record_import_history(
-        dataset_type="demo_sample",
-        filename="synthetic_demo_dataset",
-        file_format="demo",
-        total_rows=counts["faculty"] + counts["fdps"] + counts["attendance"],
-        imported_count=counts["faculty"] + counts["fdps"] + counts["attendance"],
-        skipped_duplicates=0,
-        failed_count=0,
-        errors=[],
-        db_path=db_path,
-    )
-    vector_summary = None
-    if sync_vectors:
-        try:
-            from app.ai.vector_store import reindex_all_fdps
+    """Explicitly load synthetic demo records idempotently and guard against concurrent runs."""
+    if not _DEMO_OP_LOCK.acquire(blocking=False):
+        raise ConflictError(
+            "A synthetic demo dataset operation is already in progress. Please wait for it to finish and retry if needed."
+        )
+    try:
+        counts = seed_database(db_path=db_path, reset=False)
+        _record_import_history(
+            dataset_type="demo_sample",
+            filename="synthetic_demo_dataset",
+            file_format="demo",
+            total_rows=counts["faculty"] + counts["fdps"] + counts["attendance"],
+            imported_count=counts["faculty"] + counts["fdps"] + counts["attendance"],
+            skipped_duplicates=0,
+            failed_count=0,
+            errors=[],
+            db_path=db_path,
+        )
+        vector_summary: dict[str, Any] | None = None
+        if sync_vectors:
+            try:
+                from app.ai.vector_store import reindex_all_fdps
 
-            vector_summary = reindex_all_fdps(db_path=db_path, persist_dir=persist_dir)
-        except Exception as exc:
-            logger.warning(
-                "Deferred ChromaDB reindex after demo dataset load: %s",
-                type(exc).__name__,
-            )
-            vector_summary = {"status": "deferred", "error": type(exc).__name__}
-    return {"counts": counts, "vector_sync": vector_summary}
+                vector_summary = reindex_all_fdps(db_path=db_path, persist_dir=persist_dir)
+                vector_summary["status"] = "synced"
+            except Exception as exc:
+                logger.warning(
+                    "Deferred ChromaDB reindex after demo dataset load: %s",
+                    type(exc).__name__,
+                )
+                vector_summary = {
+                    "status": "deferred",
+                    "error": type(exc).__name__,
+                    "message": (
+                        "Synthetic SQLite records were saved, but vector indexing could not complete yet. "
+                        "Retry loading demo data or run FDP re-indexing to resume safely."
+                    ),
+                }
+        return {"counts": counts, "vector_sync": vector_summary}
+    finally:
+        _DEMO_OP_LOCK.release()
 
 
 def clear_demo_sample_dataset(
@@ -993,18 +1010,29 @@ def clear_demo_sample_dataset(
     sync_vectors: bool = True,
 ) -> dict[str, Any]:
     """Backup DB, remove ONLY synthetic demo records, and reconcile ChromaDB."""
-    result = clear_synthetic_data(db_path=db_path)
-    if sync_vectors:
-        try:
-            from app.ai.vector_store import reindex_all_fdps
+    if not _DEMO_OP_LOCK.acquire(blocking=False):
+        raise ConflictError(
+            "A synthetic demo dataset operation is already in progress. Please wait for it to finish and try again."
+        )
+    try:
+        result = clear_synthetic_data(db_path=db_path)
+        if sync_vectors:
+            try:
+                from app.ai.vector_store import reindex_all_fdps
 
-            result["vector_sync"] = reindex_all_fdps(
-                db_path=db_path, persist_dir=persist_dir
-            )
-        except Exception as exc:
-            logger.warning(
-                "Deferred ChromaDB reindex after clearing demo data: %s",
-                type(exc).__name__,
-            )
-            result["vector_sync"] = {"status": "deferred", "error": type(exc).__name__}
-    return result
+                vec_res = reindex_all_fdps(db_path=db_path, persist_dir=persist_dir)
+                vec_res["status"] = "synced"
+                result["vector_sync"] = vec_res
+            except Exception as exc:
+                logger.warning(
+                    "Deferred ChromaDB reindex after clearing demo data: %s",
+                    type(exc).__name__,
+                )
+                result["vector_sync"] = {
+                    "status": "deferred",
+                    "error": type(exc).__name__,
+                    "message": "Synthetic records removed, but ChromaDB cleanup was deferred.",
+                }
+        return result
+    finally:
+        _DEMO_OP_LOCK.release()

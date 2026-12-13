@@ -63,9 +63,15 @@ export function DashboardPage({
     setLoadingDemo(true);
     setError('');
     try {
-      await loadDemoDataset();
+      const res = await loadDemoDataset();
       await loadDashboard();
       if (onDatasetChanged) onDatasetChanged();
+      if (res?.vector_sync?.status === 'deferred') {
+        setError(
+          res.vector_sync.message ||
+            'Demo records loaded, but ChromaDB vector indexing was deferred. Retry Load Sample Demo Data or Reindex.'
+        );
+      }
     } catch (err) {
       setError(err.message || 'Failed to load sample demo dataset.');
     } finally {
@@ -132,7 +138,7 @@ export function DashboardPage({
                 onClick={handleLoadDemo}
                 className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
               >
-                {loadingDemo ? 'Loading Demo...' : 'Load Sample Demo Data'}
+                {loadingDemo ? 'Loading & Indexing Demo...' : 'Load Sample Demo Data'}
               </button>
             )}
           </div>

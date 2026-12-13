@@ -139,9 +139,16 @@ export function ImportDatasetPage({ onDatasetChanged }) {
     try {
       if (demoModal === 'load') {
         const res = await loadDemoDataset();
-        setDemoMessage(
-          `Loaded synthetic demo dataset (${res.counts.faculty} faculty, ${res.counts.fdps} FDPs, ${res.counts.attendance} attendance records).`
-        );
+        const vecStatus = res?.vector_sync?.status;
+        if (vecStatus === 'deferred') {
+          setDemoMessage(
+            `Saved synthetic demo records (${res.counts.faculty} faculty, ${res.counts.fdps} FDPs, ${res.counts.attendance} attendance), but ChromaDB vector indexing was deferred. Retry Load Demo Data or Reindex to finish vector sync.`
+          );
+        } else {
+          setDemoMessage(
+            `Loaded & indexed synthetic demo dataset (${res.counts.faculty} faculty, ${res.counts.fdps} FDPs, ${res.counts.attendance} attendance records).`
+          );
+        }
       } else if (demoModal === 'clear') {
         const res = await clearDemoDataset();
         setDemoMessage(
@@ -616,7 +623,7 @@ export function ImportDatasetPage({ onDatasetChanged }) {
         open={demoModal === 'load'}
         title="Load Synthetic Demo Dataset?"
         message="This will add 12 clearly-labeled synthetic faculty members, 24 synthetic FDPs, and 18 attendance records alongside any existing records."
-        confirmLabel="Load Demo Data"
+        confirmLabel={busy ? 'Loading & Indexing...' : 'Load Demo Data'}
         busy={busy}
         onConfirm={handleDemoAction}
         onCancel={() => setDemoModal(null)}

@@ -1,5 +1,6 @@
 """Persistent ChromaDB vector store for FDP embeddings (ChromaDB only)."""
 
+import gc
 import hashlib
 import logging
 import os
@@ -20,17 +21,33 @@ COLLECTION_NAME = "fdp_catalogue"
 
 _LOCK_REGISTRY_GUARD = threading.Lock()
 _PERSIST_DIR_LOCKS: dict[str, threading.RLock] = {}
+_CLIENT_CACHE: dict[str, Any] = {}
+
+
+def _normalize_persist_key(persist_dir: str | None = None) -> tuple[str, str]:
+    raw = str(Path(resolve_chroma_dir(persist_dir)).resolve())
+    return os.path.normcase(raw), raw
 
 
 def get_persist_dir_lock(persist_dir: str | None = None) -> threading.RLock:
     """Return an independent re-entrant synchronization lock per ChromaDB directory."""
-    resolved = os.path.normcase(str(Path(resolve_chroma_dir(persist_dir)).resolve()))
+    resolved_key, _ = _normalize_persist_key(persist_dir)
     with _LOCK_REGISTRY_GUARD:
-        lock = _PERSIST_DIR_LOCKS.get(resolved)
+        lock = _PERSIST_DIR_LOCKS.get(resolved_key)
         if lock is None:
             lock = threading.RLock()
-            _PERSIST_DIR_LOCKS[resolved] = lock
+            _PERSIST_DIR_LOCKS[resolved_key] = lock
         return lock
+
+
+def clear_vector_client_cache(persist_dir: str | None = None) -> None:
+    """Clear cached ChromaDB PersistentClient instances (primarily for test cleanup)."""
+    with _LOCK_REGISTRY_GUARD:
+        if persist_dir is None:
+            _CLIENT_CACHE.clear()
+        else:
+            key, _ = _normalize_persist_key(persist_dir)
+            _CLIENT_CACHE.pop(key, None)
 
 
 def resolve_chroma_dir(persist_dir: str | None = None) -> str:
@@ -61,16 +78,28 @@ def _content_hash(doc_text: str) -> str:
     return hashlib.sha256(doc_text.encode("utf-8")).hexdigest()
 
 
+def _get_client(persist_dir: str | None = None):
+    resolved_key, resolved_path = _normalize_persist_key(persist_dir)
+    Path(resolved_path).mkdir(parents=True, exist_ok=True)
+    with _LOCK_REGISTRY_GUARD:
+        client = _CLIENT_CACHE.get(resolved_key)
+        if client is None:
+            client = chromadb.PersistentClient(
+                path=resolved_path,
+                settings=Settings(anonymized_telemetry=False),
+            )
+            _CLIENT_CACHE[resolved_key] = client
+        return client
+
+
 def _get_collection(persist_dir: str | None = None):
-    target_dir = Path(resolve_chroma_dir(persist_dir))
-    target_dir.mkdir(parents=True, exist_ok=True)
-    client = chromadb.PersistentClient(
-        path=str(target_dir),
-        settings=Settings(anonymized_telemetry=False),
-    )
+    client = _get_client(persist_dir)
+    # Pass embedding_function=None because we explicitly compute normalized 384-d embeddings
+    # ourselves; prevents ChromaDB from initializing a redundant default ONNX embedder.
     return client.get_or_create_collection(
         name=COLLECTION_NAME,
         metadata={"hnsw:space": "cosine"},
+        embedding_function=None,
     )
 
 
@@ -113,9 +142,22 @@ def reindex_all_fdps(
     persist_dir: str | None = None,
     embedder: EmbedderProtocol | None = None,
     force: bool = False,
+    batch_size: int | None = None,
 ) -> dict[str, Any]:
-    """Synchronize ChromaDB vectors with all FDP records in SQLite."""
+    """Synchronize ChromaDB vectors with all FDP records in SQLite in bounded micro-batches."""
     active_embedder = embedder or get_embedder()
+    resolved_bs = max(
+        1,
+        min(
+            32,
+            int(
+                batch_size
+                if batch_size is not None
+                else getattr(active_embedder, "batch_size", Config.EMBEDDING_BATCH_SIZE)
+            ),
+        ),
+    )
+
     with get_persist_dir_lock(persist_dir):
         collection = _get_collection(persist_dir)
         fdps = list_fdps(db_path=db_path)
@@ -150,23 +192,33 @@ def reindex_all_fdps(
             }
             to_upsert.append((vid, doc_text, meta))
 
-        if to_upsert:
-            embeddings = active_embedder.embed_texts([item[1] for item in to_upsert])
+        indexed_count = 0
+        for start in range(0, len(to_upsert), resolved_bs):
+            chunk = to_upsert[start : start + resolved_bs]
+            chunk_texts = [item[1] for item in chunk]
+            chunk_embeddings = active_embedder.embed_texts(chunk_texts)
             collection.upsert(
-                ids=[item[0] for item in to_upsert],
-                embeddings=embeddings,
-                documents=[item[1] for item in to_upsert],
-                metadatas=[item[2] for item in to_upsert],
+                ids=[item[0] for item in chunk],
+                embeddings=chunk_embeddings,
+                documents=chunk_texts,
+                metadatas=[item[2] for item in chunk],
             )
+            indexed_count += len(chunk)
+            del chunk, chunk_texts, chunk_embeddings
+
+        if to_upsert:
+            gc.collect()
 
         total_vectors = collection.count()
 
     return {
         "total_fdps_in_db": len(fdps),
-        "indexed_or_updated": len(to_upsert),
+        "indexed_or_updated": indexed_count,
         "unchanged_skipped": skipped,
         "orphans_removed": len(orphan_ids),
         "total_vectors_in_chroma": total_vectors,
+        "batch_size": resolved_bs,
+        "embedding_backend": getattr(active_embedder, "active_backend", None) or "custom",
     }
 
 
